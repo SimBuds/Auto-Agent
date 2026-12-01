@@ -1,55 +1,89 @@
-# PLAN.md: Hermes, a research assistant in Telegram
+# PLAN.md: Auto-Agent, a read-only money-lanes bot in Telegram
 
-**Status: finished (2026-11-21).** This was a test of Hermes Agent, kept as
-a record. See [How it ended](#how-it-ended).
+**Status: being set up (since 2026-12-01).** The repo was a finished test of
+Hermes in a VM (2026-09-25 to 2026-11-21, see
+[Earlier: the VM test](#earlier-the-vm-test)) and is now Casey's personal
+Telegram bot for three money lanes. Progress is in the [Roadmap](#roadmap).
 
 [Hermes Agent](https://github.com/NousResearch/hermes-agent) (Nous Research)
-ran in a QEMU VM on this workstation, on the Local-LLM router's models, and
-Casey talked to it in a private Telegram chat. This file holds the purpose,
-the principles, what the work taught, and how it ended. The setup steps
-are in [`README.md`](README.md). The sections below are written in the
-present tense, as they stood while the test ran.
+runs on the ZBOX, a fanless mini PC that is always on, and uses the model on
+the main PC's Local-LLM router through a reverse SSH tunnel. Casey talks to it
+in one private Telegram chat. This file holds the purpose, the principles, the
+shape, what the work has taught, and the roadmap. The setup steps are in
+[`README.md`](README.md), written as each one runs.
 
 ---
 
 ## Purpose
 
-A specialized search assistant that organizes what it finds:
+A research assistant for three money lanes:
 
-- **Search:** tech and AI news, products and prices, and deep research on
-  any question, always with links to its sources.
-- **Organize:** results come back as Telegram summaries in a fixed shape
-  (a short answer, then grouped findings, then sources).
-- **Schedule:** Casey asks in chat for a recurring task ("every weekday at
-  8am, ...") and its results post back in the same chat.
+- **Sports betting:** Bet365 and theScore.
+- **Margin and options trading:** Questrade.
+- **Crypto:** Kraken.
 
-What it never does: publish, submit, post or push anywhere, touch Jobhunt or
-SEO-LLM data, or send anything outside Casey's private chat.
+What it does:
+
+- **Looks up news on request** for any lane, with a short exact quote for
+  each fact and a Sources list.
+- **Runs scheduled jobs** through Hermes cron that message Casey. The first
+  is a morning news digest across the three lanes.
+- **Answers Casey only**, in one Telegram DM.
+
+What it never does: place a bet, an order, a trade, a transfer or a
+withdrawal, log in to a sportsbook, broker or exchange, or hold a credential
+for one. It reads public data only. It never publishes, submits, posts or
+pushes anywhere but Casey's chat, and never touches Jobhunt or SEO-LLM data.
+The rule is in `AGENTS.md`, *Project-specific rules*.
 
 ## Principles
 
-- **Hermes's own features first.** Chat, web tools, memory, skills and cron
-  already cover search, organizing and scheduling. Custom code is written
-  only for a gap seen in real use, and kept as small as the gap.
+- **Read-only on money.** Every tool reads public data. Nothing that could
+  act on an account is written, even behind a flag.
+- **Hermes's own features first.** Chat, web tools, memory and cron already
+  cover search, organizing and scheduling. Custom code is written only for a
+  gap seen in real use, and kept as small as the gap.
 - **Try it by hand before scheduling it.** A prompt runs once in chat and
   gives a good answer before it becomes a job.
 - **The toolset list is the security surface.** Telegram and cron get tools
   that read the web and keep notes. Nothing that runs commands or writes
-  files is reachable from chat.
+  files is reachable from chat, and `aa_guard` holds every scheduled job to
+  the web tools.
+- **Code writes the exact parts.** Where exactness matters (links, numbers,
+  odds), code fetches and formats, and the model only judges or quotes.
 
 ## Shape
 
 ```text
-Host (this machine)                      QEMU VM (Debian, quickemu)              Phone
-  llama-server router 127.0.0.1:8080 <--  Hermes Agent                       -->  Telegram, one private chat
-    freedom pinned, one at a time          base_url http://10.0.2.2:8080/v1       one plain chat, no topics
-    GPU: RTX 3080 10 GB                    gateway service, cron scheduler
-                                           terminal backend local (the VM is the sandbox)
+PC (on when Casey uses it)                    ZBOX (Debian, always on)                     Phone
+  llama-server router 127.0.0.1:8080  <----   127.0.0.1:8080 (the tunnel's one forward)
+    qwen, one model at a time                   Hermes Agent, base_url 127.0.0.1:8080/v1   -->  Telegram, one DM
+  aa-tunnel user service: ssh -R  ------->      Telegram gateway and cron scheduler
 ```
 
-QEMU's user-mode networking gives the guest `10.0.2.2` for the host's
-`127.0.0.1`, so the router needs no change and stays off the network. The VM
-has no access to the host's files or repos.
+The PC opens the tunnel, so the PC runs no SSH server (`sshd` is off and
+disabled, checked 2026-12-01) and the router stays bound to loopback. When the
+PC is off or asleep the tunnel is down, `127.0.0.1:8080` on the ZBOX refuses
+connections, and `aa_guard` answers "not online" with no model call. The
+ZBOX's address lives on the PC in `~/.config/auto-agent/zbox`, never in this
+repo.
+
+## The ZBOX
+
+A fanless ZOTAC ZBOX CI321 nano. Read by Friends-Hermes on 2026-11-14, when it
+ran there from 2026-11-15 to 2026-11-19. It is reset in place, not reinstalled
+(Casey, 2026-12-01), and these facts are re-read in Roadmap phase 2.
+
+| Part | What is fitted | Note |
+|---|---|---|
+| OS | Debian 13.7, UEFI, GPT | GRUB on the removable path, because the firmware ignored the normal boot entry |
+| CPU | Intel Celeron 2961Y, 2 cores | |
+| RAM | One 2 GB DDR3L stick (single slot) | 390 MB used at idle. A Friends-Hermes gateway peaked at about 490 MB while answering. An 8 GB DDR3L stick is the upgrade if swap is used. Measured again for this bot in Roadmap phase 5 |
+| Disk | 320 GB 2.5" HDD | SMART passed on 2026-11-14. Lifetime maximum 76 C, so it needs airflow |
+| Network | Intel Wireless 3160 (in use), 2 wired ports (unused) | Wi-Fi power save must be off, see *What we learned*, *ZBOX* |
+| Admin | No `sudo`. Root work uses `su -` | The `hermes` user cannot change the system |
+
+Every command on the ZBOX is Casey's, read-only ones included.
 
 ## How Casey uses it
 
@@ -61,30 +95,54 @@ has no access to the host's files or repos.
   reader is and what to skip, a time window ("past 24 hours"), the output
   shape, and `continuity` on recurring jobs so each run sees its last output
   and skips repeats.
+- **Treat a reply as a map.** Before acting on a claim, open its link. Prices
+  and odds move by the minute.
+
+---
+
+## Roadmap
+
+The phases are planned in `IMPLEMENT.md` (untracked). Each lands as one
+commit.
+
+1. The docs describe this bot instead of the VM test (2026-12-01).
+2. The ZBOX is reset to clean Debian, with Friends-Hermes's install removed.
+3. `scripts/install-zbox.sh` installs pinned Hermes, the router config and
+   `aa_guard`.
+4. The reverse SSH tunnel from the PC.
+5. The Telegram gateway on the ZBOX, the offline reply proven live for chat
+   and cron, and RAM measured.
+6. A scheduled morning digest across the three lanes, web tools only.
+7. A code-written Sources footer on Telegram answers.
+8. The Odds API collector, ported from Friends-Hermes.
+9. Odds lines and scores in chat. The Odds API has no Ontario prices for
+   bet365 or DraftKings, so replies say they show US books.
+10. Cron jobs may use the odds tools, only with Casey's approval.
+
+Later, only if Casey asks: options and crypto prices from public
+market-data endpoints, with no account credentials.
 
 ---
 
 ## What we learned
 
+Most of this comes from the VM test and still holds on the ZBOX.
+
 **Model and router**
-- Use `freedom` (an uncensored Qwen 3.6 35B A3B, Casey's choice
-  2026-11-17). Its tool calling is not measured here yet. `qwen`, the same
-  base model, made 39 of 39 tool calls in Local-LLM's
-  tool test, `lite` 36, `gemma` 27. Pin one model so Hermes never makes the
-  router swap.
+- Use `qwen` (Casey, 2026-12-01). It made 39 of 39 tool calls in
+  Local-LLM's tool test, `lite` 36, `gemma` 27. Pin one model so Hermes never
+  makes the router swap. `freedom`, the uncensored tune of the same base that
+  the VM test used, left the router on 2026-11-20.
 - llama.cpp builds from 2026-11-16 on (commit `a1a68eb79`) reject any
-  request whose `Host` header is not loopback when `--cors-origins` is
-  `localhost`, with "Cross-origin request not allowed". The VM reaches the
+  request whose `Host` header is not localhost when `--cors-origins` is
+  `localhost`, with "Cross-origin request not allowed". The VM reached the
   router as `10.0.2.2`, so every call failed with HTTP 403, which Hermes
   reports as a rejected API key. Hermes sends `Host: localhost:8080`
-  through `model.default_headers` instead. The check guards against
-  browsers, and the VM was already allowed in, so nothing new is opened.
-- `aa_guard` can answer for a router that is not there (2026-11-19, built
-  for a move to an always-on mini PC, the ZBOX, where the router would be
-  gone whenever the PC was off. The move was dropped, so this is unit
-  tested only). With
-  `AA_ROUTER_URL` set in `~/.hermes/.env`, a `pre_llm_call` hook asks the
-  router's `/health` with a 2 second limit before every model call. If the
+  through `model.default_headers`. Whether the tunnel's `127.0.0.1:8080`
+  passes without it is unchecked, so the header stays.
+- `aa_guard` answers for a router that is not there. With `AA_ROUTER_URL`
+  set in `~/.hermes/.env`, a `pre_llm_call` hook asks the router's
+  `/health` with a 2 second limit before every model call. If the
   connection fails, the turn ends with "Not online right now. The PC is
   off. Try again later." and no model call. Any HTTP answer counts as up,
   including a 503 during a model swap. Unset, there is no check. The value
@@ -92,7 +150,9 @@ has no access to the host's files or repos.
   connection, which would read as offline for good, so the hook checks the
   scheme first and skips the check with a warning. If the hook itself
   raises, Hermes logs it and the turn goes ahead (v0.23.2
-  `agent/turn_context.py`).
+  `agent/turn_context.py`). Unit tested only. Friends-Hermes ran the same
+  check live on the ZBOX, but this copy has never run in a live Hermes. That
+  is Roadmap phase 5.
 - The router has one slot. Sub-agents and parallel tool calls wait their
   turn, and so do Jobhunt and SEO-LLM while Hermes works.
 - An idle model sleeps after 10 minutes and frees its VRAM. Hermes makes no
@@ -101,61 +161,68 @@ has no access to the host's files or repos.
   tool definitions (about 14.5 seconds). Later turns reuse the cache.
   Generation runs at about 64 tokens per second.
 - Thinking is on by default (`agent.reasoning_effort` medium).
-
-**Host budget**
-- Give the VM 6 GB of RAM and 4 cores. With `qwen` loaded, the host has
-  about 3 GB free, and `qwen`'s MoE layers run on the host CPU. Nothing
-  heavy runs alongside a long Hermes task.
 - The context is 131,072 tokens, set by the router. Hermes compacts at 75%
   of it. Fewer toolsets leave more room. An oversized request gets HTTP 400
   from the router rather than being truncated.
 - `llama-server` has crashed on NVIDIA Xid 31 faults. A crash kills the
   request in flight, and the router reloads on the next one.
 
+**ZBOX** (from Friends-Hermes, 2026-11-15)
+- With Wi-Fi power save on, the ZBOX dropped off the network for moments
+  ("No route to host" from the PC) and answered pings in 70 to 100 ms. The
+  Intel 3160's `iwlmvm` driver with `power_scheme=1` keeps the card awake.
+- Answering "y" to "Start the gateway now?" in `hermes gateway install`
+  starts a gateway outside the service, in the login session. The service
+  then loops on "The host gateway already serves profile 'default'". Answer
+  "n", then start the service.
+- The `hermes` user has no sudo, so root-only prerequisites (packages,
+  linger) are one `su -c` line run by Casey.
+
 **Safety**
+- There is no VM sandbox on the ZBOX. The boundary is the toolset list,
+  `aa_guard`, a `hermes` user with no sudo, and a box that holds nothing else.
 - Hermes's command scanner (Tirith) neither reliably allows nor reliably
   stops a command: it ran flagged commands "auto-approved" and refused
-  harmless ones. The VM and its snapshots are the only real boundary.
+  harmless ones. Do not count on it.
 - Skills Hermes writes wait for approval (`skills.write_approval true`),
   because one was written unasked and truncated. The post-run background
   review is off, because it drafted near-duplicate skills run after run.
-- The VM can reach every service on the host's loopback, not only the
-  router. The README's router-only network variant closes that, at the cost
-  of internet access.
-- quickemu forwards SSH on all host interfaces, so SSH is key-only in the VM.
 
 **Telegram**
-- An empty toolset list leaves qwen printing tool calls as JSON text. A
+- An empty toolset list leaves the model printing tool calls as JSON text. A
   session holding those replies made it repeat one search until Hermes's
   loop guard stopped it. `/new` cleared it.
 - Only the allowlisted user ID gets answers, and the bot cannot join
   groups. Messages sent while the gateway is down are dropped, not queued.
 - The gateway unit restarts itself after a crash (`Restart=always`), and a
   manual `systemctl --user stop` stays stopped. Starting at boot with no
-  login needs `sudo loginctl enable-linger hermes`.
+  login needs linger for the `hermes` user.
 - Topics (`platforms.telegram.extra.dm_topics` with BotFather's Threaded
   Mode) were tried and dropped for one plain chat (2026-11-17). With
   Threaded Mode on there is no plain chat, and deleted topics leave Hermes
   holding dead thread IDs (`dm_topics`, `TELEGRAM_CRON_THREAD_ID`).
 
 **Cron**
-- Hermes's own scheduler runs inside the gateway, so jobs only fire while
-  the VM is up. A job missed while it was off runs once on return if the
-  job has `catch_up` on. `grace_minutes` cannot be cleared once set. Avoid
-  02:00, which does not exist on the March daylight-saving night.
+- Hermes's own scheduler runs inside the gateway, so jobs fire whenever the
+  ZBOX is up. The model is only there while the PC is on, so a job's time
+  must fall when the PC is usually on. A job missed while the gateway was
+  down runs once on return if the job has `catch_up` on. `grace_minutes`
+  cannot be cleared once set. Avoid 02:00, which does not exist on the
+  March daylight-saving night.
 - A job's own `enabled_toolsets` beats `platform_toolsets.cron` (set to
   `[web]`), and Hermes has no setting that caps what a job created from
   chat may ask for. The model could schedule a job with `terminal`, read
   `~/.hermes/.env`, and leak the bot token through a fetched URL. The
   `aa_guard` plugin (`hermes-plugin/aa_guard/`) closes that: it refuses any
   job asking for more than web tools and the chat it came from, or setting
-  an argument not on its reviewed list.
+  an argument not on its reviewed list. That includes `script`, so a job
+  where a script fetches and the model judges needs a guard change first.
 - Tested in Telegram on v0.23.2 (2026-11-17): a job asked with
   `enabled_toolsets ["terminal"]` was refused (`agent.log`: "Scheduling
   blocked by aa_guard"), and the model then retried without toolsets, so
   the job fell back to cron's `[web]`. The model told Casey the job had
   "full tool access", which was wrong: do not trust its own account of
-  its tools. Without the cron toolset in Telegram at all, `freedom` loops
+  its tools. Without the cron toolset in Telegram at all, the model loops
   on `clarify` questions instead of saying it cannot schedule.
 - A scheduled job that fires while the router is unreachable posts
   "Not online. The PC was off, so this run was skipped." and waits for its
@@ -173,13 +240,17 @@ has no access to the host's files or repos.
   cannot reach the model is re-run silently after 5, 15 and 30 minutes,
   and only then posts a failure notice. Set `AA_ROUTER_URL` aside and
   that behaviour returns.
-- `aa_guard` matches both tool names. A plugin `pre_tool_call` hook blocks by returning `{"action": "block",
-  "message": ...}`. A block with no message is ignored and the tool runs.
+- `aa_guard` matches both tool names. A plugin `pre_tool_call` hook blocks
+  by returning `{"action": "block", "message": ...}`. A block with no
+  message is ignored and the tool runs.
 - `/cron` is CLI-only. Cron runs load `MEMORY.md`. A job's `script` runs
   only from `~/.hermes/scripts/`, and a script that fails still runs the
   model unless the prompt says to stop.
 
 **Getting good results from the model**
+- Tested replies (2026-11-17) were accurate where they quoted the page and
+  drifted where they did not: a number added, a word made stronger, a fact
+  credited to the wrong source. Every prompt asks for a quote per fact.
 - Where exactness matters (links, numbers), a script fetches and records,
   and the model only judges a bounded list. Every link then comes from a
   source.
@@ -192,20 +263,13 @@ has no access to the host's files or repos.
 - Reddit's `robots.txt` disallows its anonymous feeds, so Reddit needs a
   registered OAuth app before any scheduled use. Amazon's terms forbid
   scraping product pages.
-
-**VM sessions**
-- A VM started with `--status-quo` runs qemu with `-snapshot`, and every
-  change in that session is silently discarded at shutdown. A cron job
-  removed in such a session came back after the next boot (2026-11-17).
-  Check for `-snapshot` in the qemu command line before any change meant
-  to last.
-- A recurring job with `catch_up` on runs once at every boot after a
-  missed fire, however late.
+- The Odds API has no Ontario prices for bet365 or DraftKings (Casey,
+  2026-12-01). Its US books are a reference, not Casey's prices.
 
 **Updates**
 - `hermes update` follows its channel and has kept every config key set
   here so far. It also tries to install the computer-use driver, which
-  fails in a VM with no desktop and can be ignored. Snapshot first.
+  fails with no desktop and can be ignored.
 - v0.23.2 (2026-11-17) renamed the cron tool from `cronjob` to
   `cronjob_manage` (toolset still `cronjob`) and added `wrap_response`.
   A guard keyed on the old name would have let every job through, so
@@ -216,72 +280,56 @@ has no access to the host's files or repos.
 
 ## Persistence split
 
-The VM is disposable, so anything made by hand inside it needs a durable home.
-This repo is that home.
+The ZBOX is rebuildable from this repo plus `~/.hermes/.env`, which Casey
+enters by hand and which never passes through the repo. Planned from the
+Friends-Hermes ZBOX table, and confirmed as Roadmap phases 2 to 5 land.
 
-| Location | Survives | Lost when |
-|---|---|---|
-| This repo (tracked in git) | Everything below, and the VM's removal | Never by a VM action |
-| VM disk (`~/VMs`, Hermes's config, memory and skills) | Shutdown and reboot | `--snapshot apply` rolls it back, a `--status-quo` session discards changes, removing the VM deletes it |
-| VM snapshots | Normal sessions and `--snapshot apply` | Deleted by name, or with the disk image. Not in git |
-
-| Path in the VM | Holds | `--snapshot apply` | Rebuild |
+| Location | Holds | Survives a reboot | Rebuild |
 |---|---|---|---|
-| `~/.hermes/.env` | Bot token, allowed user ID | Rolled back | Lost. Casey runs `hermes gateway setup` again |
-| `~/.hermes/config.yaml` | Model, toolsets, headers | Rolled back | Lost. The README blocks re-apply them |
-| `~/.config/systemd/user/`, `/var/lib/systemd/linger/hermes` | The gateway service and start at boot | Rolled back | Lost. README Telegram step 4 |
-| `~/.hermes/plugins/aa_guard/` | The cron guard | Rolled back, and so is `cronjob` in Telegram's toolsets | Lost. README *Scheduling from Telegram*, guard before tool |
-| `~/.hermes/cron/jobs.json` | Scheduled jobs | Rolled back | Lost. Recreate by asking in chat |
-| `~/.hermes/memories/MEMORY.md` | Hermes's memory | Rolled back | Lost, by design |
+| This repo (tracked in git) | Docs, `aa_guard` and its tests, the install script, the tunnel script and unit | Yes | Kept |
+| `~/.hermes/.env` on the ZBOX | Bot token, Casey's user ID, `AA_*` settings, later the odds API key | Yes | Lost. Casey runs `hermes gateway setup` again and re-adds the `AA_*` lines |
+| `~/.hermes/config.yaml` on the ZBOX | Model, toolsets, headers | Yes | Lost. The install script applies it again |
+| `~/.hermes/plugins/aa_guard/` on the ZBOX | The cron guard and offline reply | Yes | Lost. The install script copies it again |
+| `~/.config/systemd/user/hermes-gateway.service` and linger on the ZBOX | The gateway's start at boot | Yes | Lost. README, Telegram |
+| `~/.hermes/cron/jobs.json` on the ZBOX | Scheduled jobs | Yes | Lost. Recreated by asking in chat, from the prompts in the README |
+| `~/.hermes/memories/MEMORY.md` on the ZBOX | Hermes's memory | Yes | Lost, by design |
+| The ZBOX `tunnel` user and its `authorized_keys` | The tunnel's one allowed forward | Yes | Lost. README, tunnel |
+| `/etc/modprobe.d/` Wi-Fi power-save file on the ZBOX | Wi-Fi kept awake | Yes | Lost. README, ZBOX |
+| The tunnel key, `~/.config/auto-agent/zbox` and the tunnel user service on the PC | The PC side of the tunnel | Yes | Lost with the PC's home. README, tunnel |
 
-The token and the user ID never go in this repo. A change made by hand inside
-the VM (config, a reviewed skill, a job worth keeping) is copied into this
-repo in the same phase that makes it.
+The token, Casey's user ID and the ZBOX's address never go in this repo. A
+change made by hand on the ZBOX (config, a reviewed skill, a job worth
+keeping) is copied into this repo in the same phase that makes it.
 
 ---
 
-## How it ended
+## Earlier: the VM test
 
-The test ran from 2026-09-25 to 2026-11-21.
+From 2026-09-25 to 2026-11-21, Hermes ran in a QEMU VM on the PC as a search
+assistant for tech and AI news, products and prices, and deep research. It
+proved the Telegram chat, the research prompt patterns, scheduling behind
+`aa_guard`, and the offline reply in unit tests. A move to the ZBOX was
+planned and dropped on 2026-11-21, and the repo was marked finished. It led to
+[Friends-Hermes](https://github.com/SimBuds/Friends-Hermes), a Discord bot
+for a few friends, now retired. On 2026-12-01 the repo was repurposed as this
+bot, and the move to the ZBOX came back. The VM setup guide is in git at
+`fe9f7da` (`README.md`). Learnings that only applied to the VM:
 
-**Done**
-1. Hermes was updated to v0.23.2 and its cron tool re-read against
-   `aa_guard` (2026-11-17).
-2. One prompt pattern per specialty was tried by hand in Telegram and
-   written into the README (2026-11-17).
-3. Scheduling from chat worked behind `aa_guard`: a test job delivered its
-   result, and a job asking for `terminal` was refused (2026-11-17).
-4. `aa_guard` gained the offline reply for chat and for scheduled jobs
-   (2026-11-19). It passes its unit tests and was never run in a live
-   Hermes.
-
-**Dropped**
-- The review after two weeks of real use (2026-11-19).
-- The move onto the ZBOX, a fanless mini PC with a 2-core Celeron and 2 GB
-  of RAM (2026-11-21). It has no GPU, so every model call would still have
-  gone to the PC through an SSH forward that the PC opens. Friends-Hermes
-  ran that way from 2026-11-15 to 2026-11-19 and then went back to its VM.
-
-**Where it led.** [Friends-Hermes](https://github.com/SimBuds/Friends-Hermes)
-started on 2026-11-07 from this repo's setup guide, persistence split and
-memory budget. It is the same pattern (Hermes in a VM on the Local-LLM
-router, a plugin that holds the model to what was reviewed) for a Discord
-bot that answers a few friends.
-
-**Left running outside this repo.** The VM, its snapshots and the Telegram
-bot are not part of the repo. Removing them is in the README, *Removing
-it*, and the bot's token is revoked in BotFather.
+- A VM started with `--status-quo` runs qemu with `-snapshot`, and every
+  change in that session is silently discarded at shutdown.
+- The VM took 6 GB of RAM and 4 cores. With `qwen` loaded, the PC had about
+  3 GB free.
+- quickemu forwards SSH on all host interfaces, so SSH was key-only in the
+  VM. The VM could reach every service on the PC's loopback, not only the
+  router.
 
 ## Open questions
-
-These were never answered.
 
 - How much does thinking cost on a long research run, against thinking off?
 - How does Hermes's compaction behave against the router's HTTP 400 on an
   oversized request?
-- Does sleeping free `qwen`'s host RAM as well as its VRAM? Very likely
-  (1.65 GiB resident asleep against 19.1 GiB loaded, measured on different
-  days).
+- Does the gateway on the ZBOX fit in 2 GB with Telegram's toolsets and a
+  long research reply? Roadmap phase 5 measures it.
 
 ## Sources
 

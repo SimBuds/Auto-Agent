@@ -1097,28 +1097,37 @@ repos, and one ended in a colon with no template after it.)
      body above. -->
 
 - **Environment labels for handed commands are `local terminal, host` and
-  `inside the VM`.** Every block in the setup guide already carries one of
-  these, and a correct command run on the wrong side of the VM boundary either
-  fails or changes the host. (2026-09-25)
-- **Everything outside this repo is Casey's.** That covers `~/VMs`, the VM guest
-  and everything installed in it, any `quickemu` or `quickget` command that
-  writes, and the Local-LLM router and its config. The agent hands over those
-  commands under tier 0. Read-only host checks (`curl` to the router's
-  `/health` and `/v1/models`, `llm status`, `journalctl`, `quickemu --version`)
-  are the agent's own job. (2026-09-25)
+  `ZBOX`.** Every block in the setup guide carries one of these, and a
+  correct command run on the wrong machine either fails or changes the PC.
+  (2026-09-25. `ZBOX` replaced `inside the VM` on 2026-12-01, Casey, when
+  Hermes moved to the ZBOX.)
+- **Everything outside this repo is Casey's.** That covers the ZBOX and
+  everything on it (its users, services, Hermes install, `.env`, and root
+  work through `su -`), the PC side of the tunnel (its key, the ZBOX address
+  file and the user service), `~/VMs`, and the Local-LLM router and its
+  config. The agent hands over those commands under tier 0. Every ZBOX
+  command is Casey's, read-only ones included, because the agent holds no
+  key for it (Casey, 2026-12-01). Read-only checks on the PC (`curl` to the
+  router's `/health` and `/v1/models`, `llm status`, `journalctl`,
+  `systemctl --user status`) are the agent's own job. (2026-09-25)
 - **The router is Local-LLM's contract, consumed here and never changed from
-  here.** Port 8080, the model names `freedom`, `gemma`, `qwen`, and `lite`, and the
-  131,072 context are fixed by Local-LLM for Jobhunt and SEO-LLM as well. A
-  need to change any of them is raised as a Local-LLM change, not worked
-  around in the Hermes config. Hermes's `model.context_length` follows the
-  router's served value. (2026-09-25. Context 65,536 until Local-LLM raised it
-  on 2026-10-30, and Hermes followed on 2026-11-04.) One exception: Hermes
-  sends `Host: localhost:8080` (`model.default_headers`) to pass llama.cpp's
-  loopback Host check under `--cors-origins localhost`, which since the
-  2026-11-16 build rejected every call from the VM's `10.0.2.2`. The check
-  guards against browsers, and the VM was already trusted to reach the
+  here.** Port 8080, the model names `gemma`, `qwen`, and `lite`, and the
+  131,072 context are fixed by Local-LLM for Jobhunt and SEO-LLM as well.
+  Hermes uses `qwen` (Casey, 2026-12-01, after Local-LLM retired `freedom`
+  on 2026-11-20). A need to change any of them is raised as a Local-LLM
+  change, not worked around in the Hermes config. Hermes's
+  `model.context_length` follows the router's served value. (2026-09-25.
+  Context 65,536 until Local-LLM raised it on 2026-10-30, and Hermes followed
+  on 2026-11-04.) One exception: Hermes sends `Host: localhost:8080`
+  (`model.default_headers`) to pass llama.cpp's Host check under
+  `--cors-origins localhost`, which since the 2026-11-16 build rejects any
+  request whose `Host` is not localhost. It was added for the VM's
+  `10.0.2.2` (2026-11-17, Casey). On the ZBOX, Hermes reaches the router as
+  `127.0.0.1:8080` through the tunnel, and whether llama.cpp accepts that
+  `Host` without the header is unchecked, so the header stays. The check
+  guards against browsers, and the ZBOX is already trusted to reach the
   router, so this opens nothing new. Do not remove it without a Local-LLM
-  change that allows the VM's address. (2026-11-17, Casey.)
+  change.
 - **Hermes's one outward channel is Casey's Telegram gateway.** It carries
   replies and scheduled-task results to Casey's private chat and answers
   Casey's user ID only. Hermes never publishes, submits, or pushes anywhere
@@ -1127,6 +1136,20 @@ repos, and one ended in a colon with no template after it.)
   goes through a gateway, because Jobhunt's rule is that no resume or job
   data leaves this hardware. (2026-09-25. The Telegram gateway added
   2026-11-04, Casey, chosen over Discord the same day.)
+- **The bot is read-only on money.** It never places a bet, an order, a
+  trade, a transfer or a withdrawal, never logs in to a sportsbook, broker
+  or exchange (Bet365, theScore, Questrade, Kraken or any other), and holds
+  no credentials for any of them. It reads public data only: news, and
+  later public odds and market-data endpoints. The agent writes no code, tool
+  or config that could do any of these, even behind a flag. Holding an
+  account credential, even read-only, is a new decision for Casey, not a
+  later phase. (Casey, 2026-12-01, when the repo became the money-lanes bot.)
+- **`aa_guard` is the security surface for scheduled jobs.** Widening what a
+  cron job may use (another toolset, a `script`, a delivery target) is a
+  security change: Casey approves it first, and tests pin the new rule and
+  every refusal next to it. (Casey, 2026-12-01. The guard exists because a
+  job's own `enabled_toolsets` beats `platform_toolsets.cron`, PLAN.md,
+  *Cron*.)
 - **A Hermes-written skill is reviewed as code before it is trusted or
   codified.** A skill is instructions Hermes reuses without asking, so an
-  unread one is unreviewed code with the VM's full reach. (2026-09-25)
+  unread one is unreviewed code with the ZBOX's full reach. (2026-09-25)

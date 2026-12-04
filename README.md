@@ -118,6 +118,38 @@ skipped.", with no model call. Unset, there is no check. It is unit tested
 and has not yet run in a live Hermes. The details are in PLAN.md, *Model
 and router* and *Cron*.
 
+### The journal
+
+A private record of your bets and trades, in one SQLite file on the PC. It
+is not part of the bot: nothing in it reaches the ZBOX, Google Cloud or
+Contentful, and the code uses no network. The file is created on first use
+at `~/.local/share/auto-agent/journal.db`, readable by you only. Set
+`AA_JOURNAL_DB` or pass `--db` to keep it somewhere else.
+
+```bash
+# Runs in: local terminal, host, from the repo folder. Each line adds or changes one row in your journal.
+python3 journal/journal.py bet --book Bet365 --sport NHL --event "TOR v MTL" --selection TOR --odds 1.91 --stake 20
+python3 journal/journal.py settle bet 1 --result loss        # win, loss, push or void
+python3 journal/journal.py trade --account Questrade --lane option --symbol "XYZ 60C" --side long --qty 1 --price 2.00 --multiplier 100 --currency USD --fees 1.99
+python3 journal/journal.py settle trade 1 --price 1.50 --fees 1.99
+python3 journal/journal.py report                            # read-only
+```
+
+- Odds are decimal. Money is typed in dollars and stored in cents.
+- `--date YYYY-MM-DD` backdates an entry. It defaults to today.
+- `--lane` is `stock`, `option` or `crypto`, and `--side` is `long` or
+  `short`. An option contract needs `--multiplier 100`.
+- Each `bet` and `trade` line prints the row's number, which `settle` takes.
+  The lines above are examples and are not safe to run twice: each run adds
+  a row.
+- A refused entry prints one `journal:` line and changes nothing.
+
+`report` shows results by lane and currency, then a running total by day.
+A bet's ROI is total profit over total stake, not the average of each
+bet's return. Currencies are never added together. The SQL is in
+`journal/schema.sql` (the `settled` view) and at the top of
+`journal/journal.py`.
+
 ## Hermes config
 
 The values the setup applies, and why.
@@ -153,4 +185,5 @@ its `SKILL.md` before trusting it.
 | Path | What it is |
 | --- | --- |
 | `hermes-plugin/aa_guard/`, `hermes-plugin/test_aa_guard.py` | The plugin (cron guard and offline reply) and its tests. `python3 hermes-plugin/test_aa_guard.py` must end `passed=41 failed=0` |
+| `journal/` | The local journal: `schema.sql`, `journal.py` and its tests. `python3 -B journal/test_journal.py` must end `passed=24 failed=0` |
 | `PLAN.md`, `AGENTS.md` | The why and the roadmap, and the rules for coding agents |

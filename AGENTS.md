@@ -1097,20 +1097,20 @@ repos, and one ended in a colon with no template after it.)
      body above. -->
 
 - **Environment labels for handed commands are `local terminal, host` and
-  `ZBOX`.** Every block in the setup guide carries one of these, and a
-  correct command run on the wrong machine either fails or changes the PC.
-  (2026-09-25. `ZBOX` replaced `inside the VM` on 2026-12-01, Casey, when
-  Hermes moved to the ZBOX.) A step that only a browser can do is labelled
+  `inside the VM`.** Every block in the setup guide carries one of these,
+  and a correct command run on the wrong machine either fails or changes
+  the PC. (2026-09-25. `ZBOX` replaced `inside the VM` on 2026-12-01, and
+  `inside the VM` came back on 2026-12-04 when Casey deferred the ZBOX. If
+  the ZBOX returns, its label is `ZBOX`.) A step that only a browser can do is labelled
   with the console it runs in: `Google Cloud console`, `Contentful web app`,
   `Google Analytics`, `Tag Manager` or `Data Studio`. `gcloud`, `bq` and
   every other CLI on the PC stay `local terminal, host`. (2026-12-04)
-- **Everything outside this repo is Casey's.** That covers the ZBOX and
-  everything on it (its users, services, Hermes install, `.env`, and root
-  work through `su -`), the PC side of the tunnel (its key, the ZBOX address
-  file and the user service), `~/VMs`, and the Local-LLM router and its
-  config. The agent hands over those commands under tier 0. Every ZBOX
-  command is Casey's, read-only ones included, because the agent holds no
-  key for it (Casey, 2026-12-01). Read-only checks on the PC (`curl` to the
+- **Everything outside this repo is Casey's.** That covers `~/VMs`, the VM
+  and everything in it (its packages, Hermes install, `.env` and services),
+  the Local-LLM router and its config, and the deferred ZBOX. The agent
+  hands over those commands under tier 0. Every command inside the VM is
+  Casey's, read-only ones included, because the agent holds no key for it.
+  The same holds for the ZBOX (Casey, 2026-12-01). Read-only checks on the PC (`curl` to the
   router's `/health` and `/v1/models`, `llm status`, `journalctl`,
   `systemctl --user status`) are the agent's own job. (2026-09-25)
   It also covers the Google Cloud account and project, the Contentful
@@ -1132,11 +1132,9 @@ repos, and one ended in a colon with no template after it.)
   (`model.default_headers`) to pass llama.cpp's Host check under
   `--cors-origins localhost`, which since the 2026-11-16 build rejects any
   request whose `Host` is not localhost. It was added for the VM's
-  `10.0.2.2` (2026-11-17, Casey). On the ZBOX, Hermes reaches the router as
-  `127.0.0.1:8080` through the tunnel, and whether llama.cpp accepts that
-  `Host` without the header is unchecked, so the header stays. The check
-  guards against browsers, and the ZBOX is already trusted to reach the
-  router, so this opens nothing new. Do not remove it without a Local-LLM
+  `10.0.2.2` (2026-11-17, Casey), which is how Hermes reaches the router
+  again. The check guards against browsers, and the VM is already trusted
+  to reach the router, so this opens nothing new. Do not remove it without a Local-LLM
   change.
 - **Hermes's one outward channel is Casey's Telegram gateway.** It carries
   replies and scheduled-task results to Casey's private chat and answers
@@ -1156,7 +1154,7 @@ repos, and one ended in a colon with no template after it.)
 - **Only public data leaves the PC.** Prices, odds and news may go to
   Google Cloud or Contentful. Casey's journal of bets and trades stays in a
   local SQLite file outside this repo and is never uploaded, published, or
-  placed on the ZBOX. Project IDs, bucket names, space IDs, measurement IDs
+  placed in the VM or on the ZBOX. Project IDs, bucket names, space IDs, measurement IDs
   and container IDs live in untracked env files, because this repo is on
   GitHub. (Casey, 2026-12-04)
 - **A budget alert exists before any other Google Cloud resource.** The
@@ -1185,4 +1183,4 @@ repos, and one ended in a colon with no template after it.)
   *Cron*.)
 - **A Hermes-written skill is reviewed as code before it is trusted or
   codified.** A skill is instructions Hermes reuses without asking, so an
-  unread one is unreviewed code with the ZBOX's full reach. (2026-09-25)
+  unread one is unreviewed code with the VM's full reach. (2026-09-25)

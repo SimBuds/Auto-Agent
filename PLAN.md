@@ -3,7 +3,9 @@
 **Status: being set up (since 2026-12-01).** The repo was a finished test of
 Hermes in a VM (2026-09-25 to 2026-11-21, see
 [Earlier: the VM test](#earlier-the-vm-test)) and is now Casey's personal
-Telegram bot for three money lanes. Progress is in the [Roadmap](#roadmap).
+Telegram bot for three money lanes. Since 2026-12-04 it is also Casey's
+interview practice (see [Second purpose](#second-purpose-interview-practice)).
+Progress is in the [Roadmap](#roadmap).
 
 [Hermes Agent](https://github.com/NousResearch/hermes-agent) (Nous Research)
 runs on the ZBOX, a fanless mini PC that is always on, and uses the model on
@@ -32,9 +34,49 @@ What it does:
 
 What it never does: place a bet, an order, a trade, a transfer or a
 withdrawal, log in to a sportsbook, broker or exchange, or hold a credential
-for one. It reads public data only. It never publishes, submits, posts or
-pushes anywhere but Casey's chat, and never touches Jobhunt or SEO-LLM data.
-The rule is in `AGENTS.md`, *Project-specific rules*.
+for one. It reads public data only. Hermes never publishes, submits, posts
+or pushes anywhere but Casey's chat, and never touches Jobhunt or SEO-LLM
+data. The one other outward channel is the digest page below, where Casey
+presses publish. The rules are in `AGENTS.md`, *Project-specific rules*.
+
+## Second purpose: interview practice
+
+Added by Casey on 2026-12-04. The project is also hands-on practice for two
+roles: a GCP and digital marketing technology role, and a Contentful role.
+Casey's study notes (`~/Apps/Education/marketing-analytics/study/` and
+`~/Apps/Education/contentful/study/`, read-only) flag what has only been
+read about: BigQuery, dbt, a dashboard, the bucket to Pub/Sub to Cloud Run
+to BigQuery pipeline, GTM and GA4, and any Contentful code. Each roadmap
+phase from 12 on builds one of those on the bot's own data and names the
+study day it practises.
+
+What is decided:
+
+- **A billed Google Cloud project**, with a budget alert created before
+  anything else.
+- **Only public data leaves the PC.** Prices, odds and news go to Google
+  Cloud or Contentful. Casey's journal of bets and trades stays in a local
+  SQLite file.
+- **The daily digest is published through a free Contentful space** in
+  `en-CA` and `fr-CA`. A small Next.js page reads it and carries GTM and
+  GA4. Code creates a draft, and Casey presses publish.
+- **Everything is built in this repo.** Account creation, billing,
+  accepting terms and deploys are Casey's.
+- **Each tool's current docs are read before it is used.** The notes were
+  written from pages saved on 2026-11-23 and 2026-11-24.
+
+```text
+PC                              Google Cloud (public data only)                 Browser
+  journal.db (stays local)        collectors (Cloud Scheduler, Cloud Run)
+  first collector, by hand  -->   bucket --> Pub/Sub --> Cloud Run --> BigQuery
+                                  dbt: staging models, one tested mart     -->  Data Studio dashboard
+                                  checks                                   -->  alert in Telegram
+  digest draft  --------------->  Contentful (en-CA, fr-CA), Casey publishes
+                                  webhook --> Next.js page with GTM and GA4 -->  GA4 export into BigQuery
+```
+
+This is the planned shape. Each arrow is confirmed, or corrected here, as
+its phase lands.
 
 ## Principles
 
@@ -49,6 +91,9 @@ The rule is in `AGENTS.md`, *Project-specific rules*.
   that read the web and keep notes. Nothing that runs commands or writes
   files is reachable from chat, and `aa_guard` holds every scheduled job to
   the web tools.
+- **Public data only leaves the PC.** The journal never does, and no live
+  identifier (project, bucket, space, measurement or container ID) goes in
+  a tracked file.
 - **Code writes the exact parts.** Where exactness matters (links, numbers,
   odds), code fetches and formats, and the model only judges or quotes.
 
@@ -119,8 +164,36 @@ commit.
    bet365 or DraftKings, so replies say they show US books.
 10. Cron jobs may use the odds tools, only with Casey's approval.
 
-Later, only if Casey asks: options and crypto prices from public
-market-data endpoints, with no account credentials.
+The second purpose, with the study day each phase practises (`A` is the
+analytics course, `C` is the Contentful course):
+
+11. The docs and project rules cover the second purpose (2026-12-04).
+12. A local SQLite journal of bets and trades, entered from a command on
+    the PC. A2, A3.
+13. The Google Cloud account and project: a budget alert first, then one
+    bucket and one dataset. A5, A2.
+14. One collector writes public prices to the bucket, loaded by hand into a
+    partitioned BigQuery table. A5, A2.
+15. A file landing in the bucket loads itself through Pub/Sub and Cloud Run
+    under least-privilege service accounts. A5.
+16. Cloud Scheduler runs the first collector. A5.
+17. The remaining collectors. A5.
+18. A dbt project with staging models and one tested mart. A4, A3.
+19. A Data Studio dashboard that reads only the mart. A4.
+20. Data checks that alert Casey through the bot. A4, A5.
+21. The Contentful content model as a migration script, in `en-CA` and
+    `fr-CA`. C1, C2.
+22. The digest written to Contentful as a draft in both locales. C2, C3.
+23. A small Next.js page shows the published digest. C2.
+24. A verified webhook refreshes the page on publish. C2.
+25. GTM and GA4 on the page, with consent denied by default. A1, A6.
+26. The GA4 export in BigQuery, with a dbt model on it. A3, A4.
+
+Phases 12 to 19 do not need the ZBOX, so they run while it is unreachable
+(Casey, 2026-12-04). Phases 20 and 22 need the bot.
+
+Later, only if Casey asks: price tools in chat on public market-data
+endpoints, with no account credentials, and server-side GTM on Cloud Run.
 
 ---
 
@@ -297,6 +370,9 @@ Friends-Hermes ZBOX table, and confirmed as Roadmap phases 2 to 5 land.
 | `/etc/modprobe.d/` Wi-Fi power-save file on the ZBOX | Wi-Fi kept awake | Yes | Lost. README, ZBOX |
 | The tunnel key, `~/.config/auto-agent/zbox` and the tunnel user service on the PC | The PC side of the tunnel | Yes | Lost with the PC's home. README, tunnel |
 
+The Google Cloud project, the Contentful space, the page and the journal
+file get their rows here as roadmap phases 12, 13, 21 and 23 create them.
+
 The token, Casey's user ID and the ZBOX's address never go in this repo. A
 change made by hand on the ZBOX (config, a reviewed skill, a job worth
 keeping) is copied into this repo in the same phase that makes it.
@@ -328,6 +404,11 @@ bot, and the move to the ZBOX came back. The VM setup guide is in git at
 - How much does thinking cost on a long research run, against thinking off?
 - How does Hermes's compaction behave against the router's HTTP 400 on an
   oversized request?
+- How does the digest text get from a cron run to Contentful? A cron job
+  can only use the web tools and deliver to the chat. Roadmap phase 22
+  decides.
+- How does a cloud check reach Telegram without the main bot's token
+  sitting in Google Cloud? Roadmap phase 20 decides.
 - Does the gateway on the ZBOX fit in 2 GB with Telegram's toolsets and a
   long research reply? Roadmap phase 5 measures it.
 

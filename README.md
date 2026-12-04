@@ -9,6 +9,13 @@ runs scheduled jobs that message Casey, starting with a morning news digest.
 logs in to a sportsbook, broker or exchange, and holds no credentials for
 one. It answers Casey only, in one Telegram DM.
 
+**It is also Casey's interview practice (since 2026-12-04):** a local
+journal, a Google Cloud pipeline into BigQuery with dbt and a dashboard,
+and the digest published through Contentful to a small Next.js page with
+GTM and GA4. Only public data leaves the PC, and Casey presses publish.
+None of it is built yet. The plan is in [`PLAN.md`](PLAN.md), *Second
+purpose*.
+
 **Status: being set up (since 2026-12-01).** The setup guide below grows as
 each step runs on the ZBOX. Progress is in [`PLAN.md`](PLAN.md), *Roadmap*.
 This repo was earlier a test of Hermes in a VM (2026-09-25 to 2026-11-21).
@@ -36,7 +43,9 @@ setting, the persistence split and the roadmap.
 ## Setup guide
 
 Each block says where it runs: `local terminal, host` (the PC) or `ZBOX`.
-Every ZBOX command is run by Casey.
+Every ZBOX command is run by Casey. A step that only a browser can do names
+its console, such as `Google Cloud console` or `Contentful web app`. Casey
+runs every command that creates or changes a cloud resource.
 
 The steps land with the roadmap: reset the ZBOX, install Hermes and
 `aa_guard` with `scripts/install-zbox.sh`, open the tunnel, then set up

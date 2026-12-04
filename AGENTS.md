@@ -1100,7 +1100,10 @@ repos, and one ended in a colon with no template after it.)
   `ZBOX`.** Every block in the setup guide carries one of these, and a
   correct command run on the wrong machine either fails or changes the PC.
   (2026-09-25. `ZBOX` replaced `inside the VM` on 2026-12-01, Casey, when
-  Hermes moved to the ZBOX.)
+  Hermes moved to the ZBOX.) A step that only a browser can do is labelled
+  with the console it runs in: `Google Cloud console`, `Contentful web app`,
+  `Google Analytics`, `Tag Manager` or `Data Studio`. `gcloud`, `bq` and
+  every other CLI on the PC stay `local terminal, host`. (2026-12-04)
 - **Everything outside this repo is Casey's.** That covers the ZBOX and
   everything on it (its users, services, Hermes install, `.env`, and root
   work through `su -`), the PC side of the tunnel (its key, the ZBOX address
@@ -1110,6 +1113,13 @@ repos, and one ended in a colon with no template after it.)
   key for it (Casey, 2026-12-01). Read-only checks on the PC (`curl` to the
   router's `/health` and `/v1/models`, `llm status`, `journalctl`,
   `systemctl --user status`) are the agent's own job. (2026-09-25)
+  It also covers the Google Cloud account and project, the Contentful
+  space, the GA4 property, the GTM container and the page's host. Creating
+  an account, billing, accepting terms, logging in, deploying, and every
+  command that creates or changes a cloud resource are Casey's. Once Casey
+  has logged in on the PC, read-only cloud checks are the agent's own job:
+  `gcloud` `list` and `describe`, and `bq` queries with a byte cap.
+  (Casey, 2026-12-04)
 - **The router is Local-LLM's contract, consumed here and never changed from
   here.** Port 8080, the model names `gemma`, `qwen`, and `lite`, and the
   131,072 context are fixed by Local-LLM for Jobhunt and SEO-LLM as well.
@@ -1136,6 +1146,29 @@ repos, and one ended in a colon with no template after it.)
   goes through a gateway, because Jobhunt's rule is that no resume or job
   data leaves this hardware. (2026-09-25. The Telegram gateway added
   2026-11-04, Casey, chosen over Discord the same day.)
+- **The digest page is the project's second outward channel, and Casey
+  presses publish.** The daily digest goes to a Contentful space in `en-CA`
+  and `fr-CA`, and a small Next.js page shows it. Code creates a draft
+  entry and never publishes one. Hermes itself stays on Telegram only, as
+  the rule above says. Nothing else in the project publishes, posts or
+  submits. (Casey, 2026-12-04, when the interview-practice purpose was
+  added.)
+- **Only public data leaves the PC.** Prices, odds and news may go to
+  Google Cloud or Contentful. Casey's journal of bets and trades stays in a
+  local SQLite file outside this repo and is never uploaded, published, or
+  placed on the ZBOX. Project IDs, bucket names, space IDs, measurement IDs
+  and container IDs live in untracked env files, because this repo is on
+  GitHub. (Casey, 2026-12-04)
+- **A budget alert exists before any other Google Cloud resource.** The
+  project is billed, so the alert is the first thing created and setup
+  scripts stop if they cannot find one. (Casey, 2026-12-04)
+- **The project is also interview practice, so each tool's current docs are
+  read before it is used.** The study notes in
+  `~/Apps/Education/marketing-analytics/study/` and
+  `~/Apps/Education/contentful/study/` are read-only and were written from
+  pages saved in November 2026. Where the notes and the current docs
+  differ, the docs win and the difference is recorded in PLAN.md. Every
+  phase plan names the study day it practises. (Casey, 2026-12-04)
 - **The bot is read-only on money.** It never places a bet, an order, a
   trade, a transfer or a withdrawal, never logs in to a sportsbook, broker
   or exchange (Bet365, theScore, Questrade, Kraken or any other), and holds

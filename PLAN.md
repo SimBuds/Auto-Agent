@@ -72,7 +72,7 @@ touches Jobhunt or SEO-LLM data. The rules are in `AGENTS.md`,
 ```text
 host (this PC, on when Casey uses it)          VM (QEMU, user-mode NAT)                     Phone
   llama-server router 127.0.0.1:8080  <----    10.0.2.2:8080 (the host's loopback)
-    qwen, one model at a time                    Hermes Agent, base_url 10.0.2.2:8080/v1    -->  Telegram, one DM
+    qwen4, one model at a time                   Hermes Agent, base_url 10.0.2.2:8080/v1    -->  Telegram, one DM
   ssh -p 22220 hermes@localhost  -------->       Telegram gateway and cron scheduler
 ```
 
@@ -104,7 +104,8 @@ commit.
 1. The docs describe this bot instead of the VM test (2026-12-01).
 2. The docs describe the bot in a VM, with the VM guide restored
    (2026-12-04).
-3. A new VM runs pinned Hermes, pointed at the router, with `aa_guard`.
+3. A new VM runs pinned Hermes v0.23.6, pointed at the router's `qwen4`
+   (2026-12-06). `aa_guard` goes in with the Telegram steps, in item 5.
 4. Deferred with the ZBOX: the reverse SSH tunnel.
 5. The Telegram gateway in the VM, the offline reply proven live for chat
    and cron, and RAM measured.
@@ -127,9 +128,13 @@ endpoints, with no account credentials.
 Most of this comes from the VM test.
 
 **Model and router**
-- Use `qwen` (Casey, 2026-12-01). It made 39 of 39 tool calls in
-  Local-LLM's tool test, `lite` 36, `gemma` 27. Pin one model so Hermes never
-  makes the router swap. `freedom`, the uncensored tune of the same base that
+- Use `qwen4` (Casey, 2026-12-06), Qwen4 35B A3B, which the router has
+  served since 2026-12-04. In Local-LLM's tests that day it made 39 of 39
+  tool calls (`qwen` 39, `lite` 33, `gemma` 30) and passed 27 of 28 agent
+  tasks, the best on the router (`qwen` 24). It generates at about 36 tokens
+  per second against `qwen`'s 63, so replies take nearly twice as long. The
+  bot used `qwen` from 2026-12-01 to 2026-12-06. Pin one model so Hermes
+  never makes the router swap. `freedom`, the uncensored tune of the same base that
   the VM test used, left the router on 2026-11-20.
 - llama.cpp builds from 2026-11-16 on (commit `a1a68eb79`) reject any
   request whose `Host` header is not localhost when `--cors-origins` is
@@ -154,13 +159,18 @@ Most of this comes from the VM test.
 - The router has one slot. Sub-agents and parallel tool calls wait their
   turn, and so do Jobhunt and SEO-LLM while Hermes works.
 - An idle model sleeps after 10 minutes and frees its VRAM. Hermes makes no
-  model calls while idle. A cold `qwen` load takes about 12 seconds.
+  model calls while idle. A cold `qwen4` load takes about 16 seconds
+  (Local-LLM, 2026-12-04).
 - Every session starts by reading about 15.6K tokens of system prompt and
-  tool definitions (about 14.5 seconds). Later turns reuse the cache.
-  Generation runs at about 64 tokens per second.
-- Thinking is on by default (`agent.reasoning_effort` medium).
-- The context is 131,072 tokens, set by the router. Hermes compacts at 75%
-  of it. Fewer toolsets leave more room. An oversized request gets HTTP 400
+  tool definitions (about 14.5 seconds with `qwen`, and slower with
+  `qwen4`, which reads prompts at 842 tokens per second against 1,046).
+  Later turns reuse the cache.
+- Thinking is on by default (`agent.reasoning_effort` medium). With
+  `qwen4`, Hermes v0.23.6 warns "qwen4 rejects reasoning effort medium" and
+  uses the route's default. The turn still thinks and answers (2026-12-06).
+- The context is 131,072 tokens, set by the router. Hermes compacts at 50%
+  of it in v0.23.6 (its config comments and the status bar, 2026-12-06. The
+  VM test recorded 75%). Fewer toolsets leave more room. An oversized request gets HTTP 400
   from the router rather than being truncated.
 - `llama-server` has crashed on NVIDIA Xid 31 faults. A crash kills the
   request in flight, and the router reloads on the next one.
@@ -264,6 +274,18 @@ Most of this comes from the VM test.
   500 for a moment, which gives the same empty list. The create-VM block
   now stops when quickget fails. Before that, it went on and left a broken
   VM folder.
+- The new VM was built on 2026-12-06: Debian 13.8, Hermes v0.23.6 at
+  `a6d60eda2aa6`, snapshots `clean` and `hermes-configured`. A first tool
+  call through `qwen4` took 44 seconds, and the disk held 5.5 GiB.
+- A plain `curl` from the VM to `10.0.2.2:8080` gets HTTP 403 from the
+  router's Host check. The setup checks send `Host: localhost:8080`.
+  `aa_guard`'s health check needs no header, because any HTTP answer counts
+  as up.
+- `hermes config set model.api_key` moves the value to `~/.hermes/.env` as
+  `HERMES_MODEL_API_KEY` and leaves a reference in `config.yaml`.
+- A first quickget download was cut short and left a partial image with no
+  config file. Its checksum did not match Debian's `SHA256SUMS`. Removing
+  the folder and running the block again fixed it.
 - A question asked in the middle of a pasted block takes the next pasted
   line as its answer. `rm -rI` inside a pasted loop deleted nothing. A
   command that asks runs on its own line.

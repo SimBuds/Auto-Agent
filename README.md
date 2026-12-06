@@ -12,9 +12,10 @@ logs in to a sportsbook, broker or exchange, and holds no credentials for
 one. It answers Casey only, in one Telegram DM.
 
 **Status: being set up (since 2026-12-01).** Progress is in
-[`PLAN.md`](PLAN.md), *Roadmap*. The setup guide below has not been run for
-this bot yet. It is the guide from this repo's earlier VM test (2026-09-25
-to 2026-11-21, in git at `fe9f7da`), updated.
+[`PLAN.md`](PLAN.md), *Roadmap*. Setup steps 1 to 7 below were run on 2026-12-06 and
+the VM is built. The Telegram steps have not been run for this bot yet.
+The guide comes from this repo's earlier VM test (2026-09-25 to
+2026-11-21, in git at `fe9f7da`), updated.
 
 [Hermes Agent](https://github.com/NousResearch/hermes-agent) runs in a
 Debian VM on the main PC and uses the model on the PC's llama.cpp router.
@@ -30,8 +31,8 @@ Telegram (your phone)   <-----------------   Hermes's Telegram gateway and cron
 ```
 
 **You need:** `quickemu`, about 6 GB of free RAM and 40 GB of disk, and the
-Local-LLM router on the PC's loopback (models `gemma`, `qwen`, `lite`,
-context 131,072). This bot uses `qwen`.
+Local-LLM router on the PC's loopback (models `gemma`, `qwen`, `qwen4`,
+`lite`, context 131,072). This bot uses `qwen4`.
 
 [`PLAN.md`](PLAN.md) holds the purpose, what was learned behind each
 setting, the persistence split and the roadmap.
@@ -94,18 +95,28 @@ Boot the VM (see [Connecting guide](#connecting-guide)), log in, then:
 ```bash
 # Runs in: inside the VM.
 sudo apt update && sudo apt install -y curl
-curl -s http://10.0.2.2:8080/health                         # must print {"status":"ok"}
-curl -s http://10.0.2.2:8080/v1/models | grep -o '"id":"[a-z]*"'   # must list your models
+curl -s -H 'Host: localhost:8080' http://10.0.2.2:8080/health                         # must print {"status":"ok"}
+curl -s -H 'Host: localhost:8080' http://10.0.2.2:8080/v1/models | grep -o '"id":"[a-z0-9]*"'   # must list qwen4 among the models
 ```
 
-`10.0.2.2` is QEMU's address for the host's loopback. If the first `curl`
-fails, stop: nothing after this works without it.
+`10.0.2.2` is QEMU's address for the host's loopback. The `Host` header
+passes the router's localhost check, the same one Hermes passes with
+`model.default_headers`. Without it the router answers 403 "Cross-origin
+request not allowed". If the first `curl` fails, stop: nothing after this
+works without it.
 
 ### 5. Install Hermes, reading the installer first
 
+Paste the three blocks one at a time. `sudo` and `less` read the keyboard,
+so a line pasted after them can be eaten as input.
+
 ```bash
-# Runs in: inside the VM, as your user.
+# Runs in: inside the VM, as your user. Asks your password.
 sudo apt install -y git       # the installer needs git, and netinst lacks it
+```
+
+```bash
+# Runs in: inside the VM, as your user. Opens the installer in less: read it, q to leave, and the install runs.
 HERMES_TAG=v0.23.6
 HERMES_COMMIT=a6d60eda2aa6d0bf59189a79647ca8e35600a141     # what the v0.23.6 tag points at
 INSTALLER_SHA=8d965a522cc93defb2690c3928591fb0a2a8b85e8ed727efe385cf868a89068a
@@ -116,6 +127,10 @@ if echo "$INSTALLER_SHA  install.sh" | sha256sum -c -; then   # must print insta
 else
   echo "STOP: the installer is not the reviewed copy. Nothing was installed."
 fi
+```
+
+```bash
+# Runs in: inside the VM, as your user.
 source ~/.bashrc
 hermes --version              # must print 0.23.6
 ```
@@ -133,7 +148,7 @@ and the gateway stays off.
 # Runs in: inside the VM. Safe to re-run: each line overwrites the same key.
 hermes config set model.provider custom
 hermes config set model.base_url http://10.0.2.2:8080/v1
-hermes config set model.default qwen
+hermes config set model.default qwen4
 hermes config set model.api_key local
 hermes config set model.context_length 131072
 hermes config set model.default_headers '{"Host": "localhost:8080"}'
@@ -393,7 +408,7 @@ The values the setup applies, and why.
 | --- | --- | --- |
 | `model.provider` | `custom` | Any OpenAI-compatible server |
 | `model.base_url` | `http://10.0.2.2:8080/v1` | The PC's router, as the VM sees the host's loopback |
-| `model.default` | `qwen` | One pinned model, the best tool caller on the router |
+| `model.default` | `qwen4` | One pinned model: Qwen4 35B A3B, the router's best agent model (PLAN.md, *Model and router*) |
 | `model.default_headers` | `{Host: localhost:8080}` | Passes llama.cpp's localhost Host check (see PLAN.md, *Model and router*) |
 | `model.api_key` | `local` | A placeholder: the router has no auth |
 | `model.context_length` | `131072` | The router's context, stated rather than guessed |
@@ -412,7 +427,7 @@ its `SKILL.md` before trusting it.
   models.
 - Context: `model.context_length` must match what the router serves. Read it
   on the PC with `curl -s http://127.0.0.1:8080/v1/models` (`--ctx-size` in
-  each model's `args`). Below 512K, Hermes compacts the conversation at 75%
+  each model's `args`). In v0.23.6, Hermes compacts the conversation at 50%
   of it, so a smaller value compacts sooner.
 
 ## Repo layout

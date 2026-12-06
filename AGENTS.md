@@ -1113,8 +1113,9 @@ repos, and one ended in a colon with no template after it.)
 - **The router is Local-LLM's contract, consumed here and never changed from
   here.** Port 8080, the model names `gemma`, `qwen`, and `lite`, and the
   131,072 context are fixed by Local-LLM for Jobhunt and SEO-LLM as well.
-  Hermes uses `qwen` (Casey, 2026-12-01, after Local-LLM retired `freedom`
-  on 2026-11-20). A need to change any of them is raised as a Local-LLM
+  Hermes uses `qwen4`, which the router has served since 2026-12-04
+  (Casey, 2026-12-06). It used `qwen` from 2026-12-01, after Local-LLM
+  retired `freedom` on 2026-11-20. A need to change any of them is raised as a Local-LLM
   change, not worked around in the Hermes config. Hermes's
   `model.context_length` follows the router's served value. (2026-09-25.
   Context 65,536 until Local-LLM raised it on 2026-10-30, and Hermes followed

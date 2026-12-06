@@ -2,10 +2,3 @@ IMPLEMENT.md
 __pycache__/
 .env
 .env.*
-infra/env
-*.db
-node_modules/
-.next/
-dbt/target/
-dbt/dbt_packages/
-dbt/logs/

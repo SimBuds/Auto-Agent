@@ -2,19 +2,14 @@
 
 Casey's personal Telegram bot for three money lanes: sports betting (Bet365,
 theScore), margin and options trading (Questrade), and crypto (Kraken). It
-looks up news on request, with a quote for each fact and a Sources list, and
-runs scheduled jobs that message Casey, starting with a morning news digest.
+is a Hermes agent in a VM. It researches trends and news on request, with a
+quote for each fact and a Sources list, runs scheduled jobs that message
+Casey, starting with a morning news digest, and keeps track of the bets,
+holdings and positions Casey tells it about.
 
 **It is read-only.** It never places a bet, an order or a transfer, never
 logs in to a sportsbook, broker or exchange, and holds no credentials for
 one. It answers Casey only, in one Telegram DM.
-
-**It is also Casey's interview practice (since 2026-12-04):** a local
-journal, a Google Cloud pipeline into BigQuery with dbt and a dashboard,
-and the digest published through Contentful to a small Next.js page with
-GTM and GA4. Only public data leaves the PC, and Casey presses publish.
-None of it is built yet. The plan is in [`PLAN.md`](PLAN.md), *Second
-purpose*.
 
 **Status: being set up (since 2026-12-01).** Progress is in
 [`PLAN.md`](PLAN.md), *Roadmap*. The setup guide below has not been run for
@@ -45,8 +40,7 @@ setting, the persistence split and the roadmap.
 
 These steps write outside this repo (`~/VMs`, a disk image, installs in the
 guest), so Casey runs them. Each block says where it runs: `local terminal,
-host` (the PC) or `inside the VM`. A step that only a browser can do names
-its console, such as `Google Cloud console` or `Contentful web app`.
+host` (the PC) or `inside the VM`.
 
 ### 1. Check the host
 
@@ -64,13 +58,21 @@ ls ~/VMs                                    # must not list auto-agent yet
 ```bash
 # Runs in: local terminal, host. Creates ~/VMs/auto-agent. Safe to re-run: it replaces the four settings lines.
 mkdir -p ~/VMs/auto-agent && cd ~/VMs/auto-agent
-quickget debian 13.7.0 netinst                # with no release, quickget debian lists them
-CONF=debian-13.7.0-netinst.conf               # EDIT if quickget wrote a different name
-sed -i '/^ram=/d;/^cpu_cores=/d;/^disk_size=/d;/^ssh_port=/d' "$CONF"
-printf 'ram="6G"\ncpu_cores="4"\ndisk_size="40G"\nssh_port="22220"\n' >> "$CONF"
-cat "$CONF"                                   # must show the four lines above
-quickemu --vm "$CONF" --public-dir none       # boots the installer
+REL=13.8.0                                    # EDIT to the release that `quickget debian` lists
+CONF="debian-$REL-netinst.conf"
+if quickget debian "$REL" netinst && [ -f "$CONF" ] && grep -q '^iso=' "$CONF"; then
+  sed -i '/^ram=/d;/^cpu_cores=/d;/^disk_size=/d;/^ssh_port=/d' "$CONF"
+  printf 'ram="6G"\ncpu_cores="4"\ndisk_size="40G"\nssh_port="22220"\n' >> "$CONF"
+  cat "$CONF"                                 # must show guest_os, disk_img, iso and the four lines above
+  quickemu --vm "$CONF" --public-dir none     # boots the installer
+else
+  echo "STOP: quickget did not make $CONF. Nothing was started. Run: quickget debian"
+fi
 ```
+
+quickget only offers Debian's current point release, so `REL` goes stale
+when Debian ships the next one (13.7.0 gave way to 13.8.0 by 2026-12-04).
+The file names in the rest of this guide follow `REL`.
 
 In the installer, choose no desktop, the SSH server and standard utilities.
 Name the user `hermes`. Leave the root password blank, so that user gets
@@ -81,8 +83,8 @@ Name the user `hermes`. Leave the root password blank, so that user gets
 
 ```bash
 # Runs in: local terminal, host, in ~/VMs/auto-agent, with the VM shut down.
-quickemu --vm debian-13.7.0-netinst.conf --snapshot create clean
-quickemu --vm debian-13.7.0-netinst.conf --snapshot info       # must list "clean"
+quickemu --vm debian-13.8.0-netinst.conf --snapshot create clean
+quickemu --vm debian-13.8.0-netinst.conf --snapshot info       # must list "clean"
 ```
 
 ### 4. Reach the router from the VM
@@ -162,8 +164,8 @@ the VM down and snapshot it:
 ```bash
 # Runs in: local terminal, host, in ~/VMs/auto-agent. Refuses to run while the VM is up.
 if pgrep -af '[q]emu-system' ; then echo "STOP: the VM is still running."; else
-  quickemu --vm debian-13.7.0-netinst.conf --snapshot create hermes-configured
-  quickemu --vm debian-13.7.0-netinst.conf --snapshot info   # must list clean and hermes-configured
+  quickemu --vm debian-13.8.0-netinst.conf --snapshot create hermes-configured
+  quickemu --vm debian-13.8.0-netinst.conf --snapshot info   # must list clean and hermes-configured
 fi
 ```
 
@@ -183,13 +185,13 @@ Start the VM in its own terminal and leave that terminal open:
 
 ```bash
 # Runs in: local terminal, host, in ~/VMs/auto-agent.
-quickemu --vm debian-13.7.0-netinst.conf --public-dir none                   # normal session, changes kept
-quickemu --vm debian-13.7.0-netinst.conf --public-dir none --status-quo      # throwaway session, changes discarded at shutdown
-quickemu --vm debian-13.7.0-netinst.conf --snapshot apply hermes-configured  # reset after a bad run (VM shut down)
+quickemu --vm debian-13.8.0-netinst.conf --public-dir none                   # normal session, changes kept
+quickemu --vm debian-13.8.0-netinst.conf --public-dir none --status-quo      # throwaway session, changes discarded at shutdown
+quickemu --vm debian-13.8.0-netinst.conf --snapshot apply hermes-configured  # reset after a bad run (VM shut down)
 ```
 
 quickemu forwards the guest's SSH to a port on the host's loopback, recorded
-in `~/VMs/auto-agent/debian-13.7.0-netinst/debian-13.7.0-netinst.ports`.
+in `~/VMs/auto-agent/debian-13.8.0-netinst/debian-13.8.0-netinst.ports`.
 This repo uses 22220 (set in step 2) and the user `hermes`:
 
 ```bash
@@ -335,6 +337,20 @@ Research this question and answer it for me: QUESTION. Start with a 3-sentence a
 
 Prices and odds change by the minute. Confirm on the source before acting.
 
+### Keeping track
+
+Tell the bot in plain words and ask it to remember: "remember this bet:
+TOR to beat MTL at 1.91, $20, on Bet365", "remember I hold 0.5 BTC on
+Kraken", "remember I am long 1 XYZ 60 call on Questrade". Ask for it back
+the same way: "list my open bets", "what do I hold". This has not been
+tried live yet.
+
+- The bot only knows what you type. It never logs in to an account, so
+  tell it when a bet settles or a position closes.
+- What you tell it goes through Telegram and is kept in Hermes's memory in
+  the VM. Rolling the VM back to a snapshot, or rebuilding it, loses it.
+- Check its numbers against the book, broker or exchange before acting.
+
 ### Scheduling from Telegram
 
 Ask in the chat, in plain words: "every weekday at 8am, find the top three
@@ -368,38 +384,6 @@ written for the ZBOX, where an unreachable router meant the PC was off. In
 the VM it means the router is stopped or restarting. It is unit tested
 and has not yet run in a live Hermes. The details are in PLAN.md, *Model
 and router* and *Cron*.
-
-### The journal
-
-A private record of your bets and trades, in one SQLite file on the PC. It
-is not part of the bot: nothing in it reaches the VM, Google Cloud or
-Contentful, and the code uses no network. The file is created on first use
-at `~/.local/share/auto-agent/journal.db`, readable by you only. Set
-`AA_JOURNAL_DB` or pass `--db` to keep it somewhere else.
-
-```bash
-# Runs in: local terminal, host, from the repo folder. Each line adds or changes one row in your journal.
-python3 journal/journal.py bet --book Bet365 --sport NHL --event "TOR v MTL" --selection TOR --odds 1.91 --stake 20
-python3 journal/journal.py settle bet 1 --result loss        # win, loss, push or void
-python3 journal/journal.py trade --account Questrade --lane option --symbol "XYZ 60C" --side long --qty 1 --price 2.00 --multiplier 100 --currency USD --fees 1.99
-python3 journal/journal.py settle trade 1 --price 1.50 --fees 1.99
-python3 journal/journal.py report                            # read-only
-```
-
-- Odds are decimal. Money is typed in dollars and stored in cents.
-- `--date YYYY-MM-DD` backdates an entry. It defaults to today.
-- `--lane` is `stock`, `option` or `crypto`, and `--side` is `long` or
-  `short`. An option contract needs `--multiplier 100`.
-- Each `bet` and `trade` line prints the row's number, which `settle` takes.
-  The lines above are examples and are not safe to run twice: each run adds
-  a row.
-- A refused entry prints one `journal:` line and changes nothing.
-
-`report` shows results by lane and currency, then a running total by day.
-A bet's ROI is total profit over total stake, not the average of each
-bet's return. Currencies are never added together. The SQL is in
-`journal/schema.sql` (the `settled` view) and at the top of
-`journal/journal.py`.
 
 ## Hermes config
 
@@ -436,5 +420,4 @@ its `SKILL.md` before trusting it.
 | Path | What it is |
 | --- | --- |
 | `hermes-plugin/aa_guard/`, `hermes-plugin/test_aa_guard.py` | The plugin (cron guard and offline reply) and its tests. `python3 hermes-plugin/test_aa_guard.py` must end `passed=41 failed=0` |
-| `journal/` | The local journal: `schema.sql`, `journal.py` and its tests. `python3 -B journal/test_journal.py` must end `passed=24 failed=0` |
 | `PLAN.md`, `AGENTS.md` | The why and the roadmap, and the rules for coding agents |

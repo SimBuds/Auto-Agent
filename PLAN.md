@@ -3,8 +3,9 @@
 **Status: being set up (since 2026-12-01).** The repo was a finished test of
 Hermes in a VM (2026-09-25 to 2026-11-21, see
 [Earlier: the VM test](#earlier-the-vm-test)) and is now Casey's personal
-Telegram bot for three money lanes. Since 2026-12-04 it is also Casey's
-interview practice (see [Second purpose](#second-purpose-interview-practice)).
+Telegram bot for three money lanes. A second purpose, interview practice
+on Google Cloud and Contentful, was added on 2026-12-04 and dropped on
+2026-12-06, and its local journal went with it (in git at `8e7cde7`).
 Progress is in the [Roadmap](#roadmap).
 
 [Hermes Agent](https://github.com/NousResearch/hermes-agent) (Nous Research)
@@ -19,7 +20,8 @@ shape, what the work has taught, and the roadmap. The setup steps are in
 
 ## Purpose
 
-A research assistant for three money lanes:
+A Hermes bot in a VM that Casey talks to in Telegram. It researches,
+schedules and keeps track for three money lanes:
 
 - **Sports betting:** Bet365 and theScore.
 - **Margin and options trading:** Questrade.
@@ -27,57 +29,23 @@ A research assistant for three money lanes:
 
 What it does:
 
-- **Looks up news on request** for any lane, with a short exact quote for
-  each fact and a Sources list.
+- **Researches trends and news on request** for any lane, with a short
+  exact quote for each fact and a Sources list.
 - **Runs scheduled jobs** through Hermes cron that message Casey. The first
   is a morning news digest across the three lanes.
+- **Helps organize the lanes.** Casey types bets, crypto holdings and
+  margin or options positions into the chat, and Hermes keeps them in its
+  own memory and notes in the VM (the `memory` and `todo` tools Telegram
+  already has). Casey asks for them back in the chat. Nothing is read from
+  an account.
 - **Answers Casey only**, in one Telegram DM.
 
 What it never does: place a bet, an order, a trade, a transfer or a
 withdrawal, log in to a sportsbook, broker or exchange, or hold a credential
-for one. It reads public data only. Hermes never publishes, submits, posts
-or pushes anywhere but Casey's chat, and never touches Jobhunt or SEO-LLM
-data. The one other outward channel is the digest page below, where Casey
-presses publish. The rules are in `AGENTS.md`, *Project-specific rules*.
-
-## Second purpose: interview practice
-
-Added by Casey on 2026-12-04. The project is also hands-on practice for two
-roles: a GCP and digital marketing technology role, and a Contentful role.
-Casey's study notes (`~/Apps/Education/marketing-analytics/study/` and
-`~/Apps/Education/contentful/study/`, read-only) flag what has only been
-read about: BigQuery, dbt, a dashboard, the bucket to Pub/Sub to Cloud Run
-to BigQuery pipeline, GTM and GA4, and any Contentful code. Each roadmap
-phase from 12 on builds one of those on the bot's own data and names the
-study day it practises.
-
-What is decided:
-
-- **A billed Google Cloud project**, with a budget alert created before
-  anything else.
-- **Only public data leaves the PC.** Prices, odds and news go to Google
-  Cloud or Contentful. Casey's journal of bets and trades stays in a local
-  SQLite file.
-- **The daily digest is published through a free Contentful space** in
-  `en-CA` and `fr-CA`. A small Next.js page reads it and carries GTM and
-  GA4. Code creates a draft, and Casey presses publish.
-- **Everything is built in this repo.** Account creation, billing,
-  accepting terms and deploys are Casey's.
-- **Each tool's current docs are read before it is used.** The notes were
-  written from pages saved on 2026-11-23 and 2026-11-24.
-
-```text
-PC                              Google Cloud (public data only)                 Browser
-  journal.db (stays local)        collectors (Cloud Scheduler, Cloud Run)
-  first collector, by hand  -->   bucket --> Pub/Sub --> Cloud Run --> BigQuery
-                                  dbt: staging models, one tested mart     -->  Data Studio dashboard
-                                  checks                                   -->  alert in Telegram
-  digest draft  --------------->  Contentful (en-CA, fr-CA), Casey publishes
-                                  webhook --> Next.js page with GTM and GA4 -->  GA4 export into BigQuery
-```
-
-This is the planned shape. Each arrow is confirmed, or corrected here, as
-its phase lands.
+for one. It reads public data, and what Casey tells it. Hermes never
+publishes, submits, posts or pushes anywhere but Casey's chat, and never
+touches Jobhunt or SEO-LLM data. The rules are in `AGENTS.md`,
+*Project-specific rules*.
 
 ## Principles
 
@@ -92,9 +60,10 @@ its phase lands.
   that read the web and keep notes. Nothing that runs commands or writes
   files is reachable from chat, and `aa_guard` holds every scheduled job to
   the web tools.
-- **Public data only leaves the PC.** The journal never does, and no live
-  identifier (project, bucket, space, measurement or container ID) goes in
-  a tracked file.
+- **Casey's records come from Casey.** Bets, holdings and positions enter
+  only when Casey types them in the chat. They stay in the chat and in
+  Hermes's memory in the VM, never in this repo, and the bot never fetches
+  them from an account.
 - **Code writes the exact parts.** Where exactness matters (links, numbers,
   odds), code fetches and formats, and the model only judges or quotes.
 
@@ -140,41 +109,16 @@ commit.
 5. The Telegram gateway in the VM, the offline reply proven live for chat
    and cron, and RAM measured.
 6. A scheduled morning digest across the three lanes, web tools only.
+   Then organizing is tried by hand in the chat: record a bet, a holding
+   and a position, and ask for a summary. No code until that shows a gap.
 7. A code-written Sources footer on Telegram answers.
 8. The Odds API collector, ported from Friends-Hermes.
 9. Odds lines and scores in chat. The Odds API has no Ontario prices for
    bet365 or DraftKings, so replies say they show US books.
 10. Cron jobs may use the odds tools, only with Casey's approval.
 
-The second purpose, with the study day each phase practises (`A` is the
-analytics course, `C` is the Contentful course):
-
-11. The docs and project rules cover the second purpose (2026-12-04).
-12. A local SQLite journal of bets and trades, entered from a command on
-    the PC. A2, A3.
-13. The Google Cloud account and project: a budget alert first, then one
-    bucket and one dataset. A5, A2.
-14. One collector writes public prices to the bucket, loaded by hand into a
-    partitioned BigQuery table. A5, A2.
-15. A file landing in the bucket loads itself through Pub/Sub and Cloud Run
-    under least-privilege service accounts. A5.
-16. Cloud Scheduler runs the first collector. A5.
-17. The remaining collectors. A5.
-18. A dbt project with staging models and one tested mart. A4, A3.
-19. A Data Studio dashboard that reads only the mart. A4.
-20. Data checks that alert Casey through the bot. A4, A5.
-21. The Contentful content model as a migration script, in `en-CA` and
-    `fr-CA`. C1, C2.
-22. The digest written to Contentful as a draft in both locales. C2, C3.
-23. A small Next.js page shows the published digest. C2.
-24. A verified webhook refreshes the page on publish. C2.
-25. GTM and GA4 on the page, with consent denied by default. A1, A6.
-26. The GA4 export in BigQuery, with a dbt model on it. A3, A4.
-
-Phases 20 and 22 need the bot. The others do not.
-
 Later, only if Casey asks: price tools in chat on public market-data
-endpoints, with no account credentials, and server-side GTM on Cloud Run.
+endpoints, with no account credentials.
 
 ---
 
@@ -314,6 +258,15 @@ Most of this comes from the VM test.
   2026-12-01). Its US books are a reference, not Casey's prices.
 
 **Updates**
+- quickget only offers Debian's current point release. The guide named
+  13.7.0, Debian had moved to 13.8.0, and quickget refused with an empty
+  release list (2026-12-04). Debian's download index also answered HTTP
+  500 for a moment, which gives the same empty list. The create-VM block
+  now stops when quickget fails. Before that, it went on and left a broken
+  VM folder.
+- A question asked in the middle of a pasted block takes the next pasted
+  line as its answer. `rm -rI` inside a pasted loop deleted nothing. A
+  command that asks runs on its own line.
 - `hermes update` follows its channel and has kept every config key set
   here so far. It also tries to install the computer-use driver, which
   fails with no desktop and can be ignored.
@@ -354,12 +307,7 @@ confirmed again as Roadmap phases 3 and 5 run.
 | `~/.config/systemd/user/`, `/var/lib/systemd/linger/hermes` | The gateway service and start at boot | Rolled back | Lost. README Telegram step 4 |
 | `~/.hermes/plugins/aa_guard/` | The cron guard and offline reply | Rolled back, and so is `cronjob` in Telegram's toolsets | Lost. README Telegram step 5, guard before tool |
 | `~/.hermes/cron/jobs.json` | Scheduled jobs | Rolled back | Lost. Recreate by asking in chat |
-| `~/.hermes/memories/MEMORY.md` | Hermes's memory | Rolled back | Lost, by design |
-
-The Google Cloud project, the Contentful space and the page get their rows
-here as roadmap phases 13, 21 and 23 create them. The journal file
-(`~/.local/share/auto-agent/journal.db` on the PC) is outside the VM and
-this repo, and nothing rebuilds it: back it up yourself.
+| `~/.hermes/memories/MEMORY.md` | Hermes's memory, which includes the bets, holdings and positions Casey has told it | Rolled back | Lost. Casey tells the bot again, so copy out anything worth keeping first |
 
 The token and Casey's user ID never go in this repo. A change made by hand
 inside the VM (config, a reviewed skill, a job worth keeping) is copied
@@ -455,11 +403,12 @@ updated in `README.md`.
 - How much does thinking cost on a long research run, against thinking off?
 - How does Hermes's compaction behave against the router's HTTP 400 on an
   oversized request?
-- How does the digest text get from a cron run to Contentful? A cron job
-  can only use the web tools and deliver to the chat. Roadmap phase 22
-  decides.
-- How does a cloud check reach Telegram without the main bot's token
-  sitting in Google Cloud? Roadmap phase 20 decides.
+- Is Hermes's memory enough to hold a running list of bets, holdings and
+  positions, or does it need a notes file or a tool? Decided after trying
+  it by hand (roadmap item 6).
+- Cron runs load `MEMORY.md` (*What we learned*, *Cron*), so a scheduled
+  job sees Casey's records and can put them in a web search. Does the
+  digest prompt need to say not to? Checked when organizing is tried.
 - How much RAM does the gateway use with Telegram's toolsets and a long
   research reply? Roadmap phase 5 measures it in the VM. The ZBOX has 2 GB.
 

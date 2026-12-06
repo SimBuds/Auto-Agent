@@ -107,8 +107,9 @@ commit.
 3. A new VM runs pinned Hermes v0.23.6, pointed at the router's `qwen4`
    (2026-12-06). `aa_guard` goes in with the Telegram steps, in item 5.
 4. Deferred with the ZBOX: the reverse SSH tunnel.
-5. The Telegram gateway in the VM, the offline reply proven live for chat
-   and cron, and RAM measured.
+5. The Telegram gateway in the VM with a new bot, the guard and the
+   offline reply proven live for chat and cron, and RAM measured
+   (2026-12-06).
 6. A scheduled morning digest across the three lanes, web tools only.
    Then organizing is tried by hand in the chat: record a bet, a holding
    and a position, and ask for a summary. No code until that shows a gap.
@@ -152,9 +153,8 @@ Most of this comes from the VM test.
   connection, which would read as offline for good, so the hook checks the
   scheme first and skips the check with a warning. If the hook itself
   raises, Hermes logs it and the turn goes ahead (v0.23.2
-  `agent/turn_context.py`). Unit tested only. Friends-Hermes ran the same
-  check live on the ZBOX, but this copy has never run in a live Hermes. That
-  is Roadmap phase 5. The text says the PC is off, which was the ZBOX's
+  `agent/turn_context.py`). Proven live in the VM on 2026-12-06 (*Updates*).
+  The text says the PC is off, which was the ZBOX's
   case. In the VM the same reply means the router is stopped or restarting.
 - The router has one slot. Sub-agents and parallel tool calls wait their
   turn, and so do Jobhunt and SEO-LLM while Hermes works.
@@ -232,7 +232,7 @@ Most of this comes from the VM test.
   blocks the turn, and Hermes delivers the block message as the job's
   result under its own "Cronjob Response" header, which names the job.
   Read in the v0.23.2 source (`cron/scheduler.py`,
-  `agent/conversation_loop.py`), never run in a live Hermes. Three things
+  `agent/conversation_loop.py`), and seen live on 2026-12-06. Three things
   follow.
   Hermes records the run as a success, so a job with `continuity` sees
   that line as its last output. A job created with `wrap_response` false
@@ -277,6 +277,26 @@ Most of this comes from the VM test.
 - The new VM was built on 2026-12-06: Debian 13.8, Hermes v0.23.6 at
   `a6d60eda2aa6`, snapshots `clean` and `hermes-configured`. A first tool
   call through `qwen4` took 44 seconds, and the disk held 5.5 GiB.
+- The gateway and `aa_guard` ran live in the VM on 2026-12-06, with a new
+  bot. A job asking for `enabled_toolsets` `["terminal"]` came back as
+  "Scheduling blocked by aa_guard: scheduled jobs may only use the web
+  tools." and no job was made. With `AA_ROUTER_URL` pointed at a closed
+  port, a chat message got the chat offline text and a one-time job got
+  the cron offline text at its time. The job was then gone from
+  `hermes cron list`, with no re-run once the router answered again.
+- The gateway idled at 269 MB and peaked at 379 MiB after a web-search
+  reply. The whole VM used 772 MB of its 6 GB.
+- `hermes gateway setup` offers to install the user service in the same
+  wizard. Taking it starts the gateway with Hermes's default Telegram
+  tools, so the tool limit and a restart come straight after. The plugin's
+  load does not appear in `gateway.log` by name. `hermes plugins enable`
+  reloads the running gateway's hooks.
+- The PC at its busiest so far, with the VM up and `qwen4` answering a
+  Telegram message (2026-12-06): 4.6 GiB of 31 GiB available, 3.1 GiB in
+  swap, `llama-server` at 19.8 GiB, the VM at 1.9 GiB of its 6 GiB, and
+  the GPU at 7.1 of 10 GiB. The gateway in the VM idles at 269 MB. If the
+  PC starts to swap hard, the VM can drop to 4 GiB, or the bot can go back
+  to `qwen`.
 - A plain `curl` from the VM to `10.0.2.2:8080` gets HTTP 403 from the
   router's Host check. The setup checks send `Host: localhost:8080`.
   `aa_guard`'s health check needs no header, because any HTTP answer counts
@@ -306,7 +326,7 @@ Most of this comes from the VM test.
   `platform` and honours a block with a message. The scheduler still runs
   jobs with `platform` `cron`. Not traced: one tool path that skips
   `pre_tool_call` (`agent/tool_executor.py`, `skip_pre_tool_call_hook`).
-  Roadmap phase 5 tests the guard live.
+  The guard refused a live `terminal` job on 2026-12-06.
 
 ---
 
@@ -431,8 +451,8 @@ updated in `README.md`.
 - Cron runs load `MEMORY.md` (*What we learned*, *Cron*), so a scheduled
   job sees Casey's records and can put them in a web search. Does the
   digest prompt need to say not to? Checked when organizing is tried.
-- How much RAM does the gateway use with Telegram's toolsets and a long
-  research reply? Roadmap phase 5 measures it in the VM. The ZBOX has 2 GB.
+- How much RAM does the gateway use on a long research reply? A short
+  web search peaked at 379 MiB (2026-12-06). The ZBOX has 2 GB.
 
 ## Sources
 

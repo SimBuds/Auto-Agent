@@ -13,7 +13,7 @@ one. It answers Casey only, in one Telegram DM.
 
 **Status: being set up (since 2026-12-01).** Progress is in
 [`PLAN.md`](PLAN.md), *Roadmap*. Setup steps 1 to 7 below were run on 2026-12-06 and
-the VM is built. The Telegram steps have not been run for this bot yet.
+the VM is built. The Telegram steps were run the same day, and the bot answers.
 The guide comes from this repo's earlier VM test (2026-09-25 to
 2026-11-21, in git at `fe9f7da`), updated.
 
@@ -247,7 +247,9 @@ in the VM and answers your user ID only. The token never leaves the VM.
    IDs in Profile".
 3. In the VM, run the setup, answer the service question with "Skip", then
    limit Telegram chats to five tools that run no commands, before anything
-   starts:
+   starts. If you let the wizard install the service, run the block and
+   then `systemctl --user restart hermes-gateway.service`, and do not
+   message the bot until that is done:
 
 ```bash
 # Runs in: inside the VM. Interactive: choose Telegram, paste the token, give your user ID as the only allowed user. Skip the service.
@@ -397,7 +399,7 @@ and a scheduled job posts "Not online. The PC was off, so this run was
 skipped.", with no model call. Unset, there is no check. The wording was
 written for the ZBOX, where an unreachable router meant the PC was off. In
 the VM it means the router is stopped or restarting. It is unit tested
-and has not yet run in a live Hermes. The details are in PLAN.md, *Model
+and was proven live in the VM on 2026-12-06, for chat and for a job. The details are in PLAN.md, *Model
 and router* and *Cron*.
 
 ## Hermes config

@@ -1,6 +1,6 @@
 name: aa_research
 version: "1.0"
-description: "Adds a Sources footer, written by code from what the web tools returned, to web answers on Telegram and in scheduled runs. Reads tool results only: no tools, no network, no files."
+description: "The code-written parts of a reply on Telegram and in scheduled runs: after bets_summary the reply is the tool's own text, and after web tools a Sources footer built from what the tools returned. Reads tool results only: no tools, no network, no files."
 provides_hooks:
   - post_tool_call
   - transform_llm_output

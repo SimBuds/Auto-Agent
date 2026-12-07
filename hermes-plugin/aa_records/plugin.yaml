@@ -1,0 +1,5 @@
+name: aa_records
+version: "1.0"
+description: "Casey's betting record and totals, worked out by code from ~/records/sports-betting/bets.csv. Read-only: one tool, no network, no writes."
+provides_tools:
+  - bets_summary

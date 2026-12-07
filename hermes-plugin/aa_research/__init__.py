@@ -1,4 +1,11 @@
-"""aa_research: a code-written Sources footer on web answers, on Telegram and in scheduled runs.
+"""aa_research: the code-written parts of a reply, on Telegram and in scheduled runs.
+
+After the records tool bets_summary (plugin aa_records), the reply is the
+tool's own text, so no betting number passes through the model (Phase 19,
+Casey, 2026-12-07). Otherwise, after web tools, the model's reply gets a
+code-written Sources footer. One plugin owns both, because Hermes v0.23.6
+runs only the first rewrite of a turn (run_held_transforms in
+hermes_cli/plugins_dispatch.py), so two rewriting plugins cannot both act.
 
 The model's own list of sources can name pages it never opened. This footer is
 built from what the web tools returned in the turn, so every link in it was
@@ -13,6 +20,8 @@ import json
 import threading
 
 WEB_TOOLS = ("web_search", "web_extract")
+RECORDS_TOOLS = ("bets_summary",)
+RECORDS_FAILED = "Could not work out the betting totals: "
 PLATFORMS = ("telegram", "cron")
 MAX_SOURCES = 10
 READ_LABEL = "Sources (pages the bot read):"
@@ -40,13 +49,27 @@ def web_sources(tool_name, result):
         return []
 
 
+def records_text(result):
+    """(True, the tool's reply) or (False, why there is none). Never raises."""
+    try:
+        data = json.loads(result)
+        if data.get("success") is True and isinstance(data.get("reply"), str) and data["reply"]:
+            return True, data["reply"]
+        if isinstance(data.get("error"), str) and data["error"]:
+            return False, RECORDS_FAILED + data["error"]
+    except (ValueError, TypeError, AttributeError):
+        pass
+    return False, RECORDS_FAILED + "the tool returned an unreadable result."
+
+
 def remember_reply(tool_name="", result="", turn_id="", **kwargs):
-    """post_tool_call: keep each web tool's URLs for this turn's final reply."""
+    """post_tool_call: keep each web tool's URLs and each records tool's text for this turn's final reply."""
     del kwargs
-    if not turn_id or tool_name not in WEB_TOOLS:
+    if not turn_id or tool_name not in WEB_TOOLS + RECORDS_TOOLS:
         return
+    entry = records_text(result) if tool_name in RECORDS_TOOLS else web_sources(tool_name, result)
     with _seen_lock:
-        _seen.setdefault(turn_id, []).append((tool_name, web_sources(tool_name, result)))
+        _seen.setdefault(turn_id, []).append((tool_name, entry))
 
 
 def sources_footer(seen):
@@ -68,17 +91,23 @@ def sources_footer(seen):
 
 
 def final_reply(response_text="", platform="", turn_id="", **kwargs):
-    """transform_llm_output: after web tools, the model's reply gets the footer. Otherwise None."""
+    """transform_llm_output: after a records tool, the tool's text replaces the reply. After web
+    tools, the model's reply gets the footer. Otherwise None."""
     del kwargs
     with _seen_lock:
         seen = _seen.pop(turn_id, [])
     if platform not in PLATFORMS or not response_text or not seen:
         return None
+    records = [entry for name, entry in seen if name in RECORDS_TOOLS]
+    if records:
+        # A success wins over a failed try in the same turn. A repeated text is shown once.
+        shown = [text for ok, text in records if ok] or [text for _, text in records]
+        return "\n\n".join(dict.fromkeys(shown))
     foot = sources_footer(seen)
     return f"{response_text}\n\n{foot}" if foot else None
 
 
 def register(ctx):
     ctx.register_hook("post_tool_call", remember_reply)
-    # hold_stream: Telegram shows nothing until the footer is on, and a failed hook withholds the reply.
+    # hold_stream: Telegram shows nothing until the rewrite, and a failed hook withholds the reply.
     ctx.register_hook("transform_llm_output", final_reply, hold_stream=True)

@@ -178,6 +178,84 @@ class TestFooter(Base):
         self.assertEqual(self.p.web_sources("read_file", "{}"), [])
 
 
+def summary(reply=None, error=None, **extra):
+    """A bets_summary result as aa_records returns it (Phase 18), or an error."""
+    if reply is not None:
+        return json.dumps({"success": True, "reply": reply, "instructions": "quote", **extra})
+    return json.dumps({"success": False, "error": error, "instructions": "say so", **extra})
+
+
+class TestRecordsReply(Base):
+    """Phase 19 (Casey, 2026-12-07): after bets_summary the reply is the tool's text only."""
+
+    def test_the_reply_is_the_tool_text_exactly(self):
+        text = "Betting record from records/sports-betting/bets.csv, worked out by code: 2 rows.\nRecord: 1-1-0"
+        self.remember("bets_summary", summary(text))
+        self.assertEqual(self.final("You went 1-1 with a profit of +25.00!"), text)
+
+    def test_two_calls_in_call_order(self):
+        self.remember("bets_summary", summary("overall"))
+        self.remember("bets_summary", summary("by sport"))
+        self.assertEqual(self.final("answer"), "overall\n\nby sport")
+
+    def test_the_same_text_twice_is_shown_once(self):
+        self.remember("bets_summary", summary("overall"))
+        self.remember("bets_summary", summary("overall"))
+        self.assertEqual(self.final("answer"), "overall")
+
+    def test_a_failed_call_is_shown_plainly_never_the_model_text(self):
+        self.remember("bets_summary", summary(error="No bets file yet (records/sports-betting/bets.csv)."))
+        self.assertEqual(self.final("You are up 40.00."),
+                         "Could not work out the betting totals: No bets file yet (records/sports-betting/bets.csv).")
+
+    def test_a_refused_call_is_shown_plainly(self):
+        self.remember("bets_summary", json.dumps({"error": "group_by must be one of sport, book, market, month"}))
+        self.assertEqual(self.final("answer"),
+                         "Could not work out the betting totals: group_by must be one of sport, book, market, month")
+
+    def test_a_success_wins_over_an_earlier_failure(self):
+        self.remember("bets_summary", json.dumps({"error": "bad group_by"}))
+        self.remember("bets_summary", summary("overall"))
+        self.assertEqual(self.final("answer"), "overall")
+
+    def test_an_unreadable_result_is_an_error_never_the_model_text(self):
+        for bad in ("not json", json.dumps([1]), json.dumps({"success": True}), json.dumps({"success": True, "reply": 5}),
+                    json.dumps({"success": True, "reply": ""}), None):
+            self.remember("bets_summary", bad, turn="u")
+            self.assertEqual(self.final("You are up 40.00.", turn="u"),
+                             "Could not work out the betting totals: the tool returned an unreadable result.", bad)
+
+    def test_a_failed_result_with_a_reply_key_is_still_a_failure(self):
+        self.remember("bets_summary", json.dumps({"success": False, "reply": "stale totals", "error": "x"}))
+        self.assertEqual(self.final("answer"), "Could not work out the betting totals: x")
+
+    def test_a_warning_key_does_not_hide_the_reply(self):
+        self.remember("bets_summary", summary("overall", _warning="team: not a parameter of bets_summary"))
+        self.assertEqual(self.final("answer"), "overall")
+
+    def test_records_win_over_web_and_no_footer_is_added(self):
+        self.remember("web_search", search("https://example.com/a"))
+        self.remember("web_extract", extract(("https://example.com/a", None)))
+        self.remember("bets_summary", summary("overall"))
+        self.assertEqual(self.final("answer with a link https://example.com/a"), "overall")
+
+    def test_other_platforms_unchanged_and_the_turn_is_cleared(self):
+        self.remember("bets_summary", summary("overall"))
+        self.assertIsNone(self.final("answer", platform="cli"))
+        self.assertEqual(self.p._seen, {})
+
+    def test_records_turns_do_not_mix(self):
+        self.remember("bets_summary", summary("one"), turn="t1")
+        self.remember("web_search", search("https://example.com/b"), turn="t2")
+        self.assertEqual(self.final("x", turn="t1"), "one")
+        self.assertEqual(self.final("y", turn="t2"), f"y\n\n{SEARCHED}\nhttps://example.com/b")
+
+    def test_records_text_helper_is_pure(self):
+        self.assertEqual(self.p.records_text(summary("overall")), (True, "overall"))
+        self.assertEqual(self.p.records_text(json.dumps({"error": "x"})),
+                         (False, "Could not work out the betting totals: x"))
+
+
 if __name__ == "__main__":
     result = unittest.main(exit=False, verbosity=1).result
     failed = len(result.failures) + len(result.errors)

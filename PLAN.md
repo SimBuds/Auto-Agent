@@ -119,6 +119,15 @@ commit.
 9. Odds lines and scores in chat. The Odds API has no Ontario prices for
    bet365 or DraftKings, so replies say they show US books.
 10. Cron jobs may use the odds tools, only with Casey's approval.
+11. Records kept exactly (Casey, 2026-12-07: "needs to be 100%
+    accurate", including bet slips sent as images). First a read-only
+    `bets_summary` tool works out betting totals by code (2026-12-07).
+    Then the reply is the tool's text exactly, then tools that add and
+    settle a bet with the `file` toolset taken off Telegram, then a slip
+    image read, shown back and saved only after Casey confirms.
+
+Items 9 and 10 are parked (Casey, 2026-12-07: "tools not really
+needed").
 
 Later, only if Casey asks: price tools in chat on public market-data
 endpoints, with no account credentials.
@@ -335,6 +344,26 @@ Most of this comes from the VM test.
   says. The model's own links can differ from the fetched address in
   small ways (a missing `www.`, a trailing slash). The digest still shows
   two lists until its job prompt drops its Sources line.
+- Hermes v0.23.6 hides every plugin tool behind its tool search by
+  default (`tools.tool_search.enabled: auto`, `tools/deferral.py`): the
+  model sees `tool_search`, `tool_describe` and `tool_call`, and must
+  find a plugin tool before it can use it. Only `off` shows plugin tools
+  directly. A bridged call is unwrapped, so hooks see the real tool name
+  (`tools/calls.py`). `cronjob_manage` is hidden the same way and the bot
+  still found it, but Friends-Hermes saw the model miss an odds tool this
+  way on v0.23.0 (read 2026-12-07).
+- Betting totals are worked out by code, not the model (Casey,
+  2026-12-07: "needs to be 100% accurate"). `bets_summary` reads
+  `bets.csv` with exact decimals and lists the rows it used, any row
+  whose stored profit differs from the odds, and any row it could not
+  read. Odds are American. A filled `profit` cell wins over the odds,
+  because it is what the book paid.
+- Only one plugin can rewrite a reply per turn. In v0.23.6
+  `run_held_transforms` (`hermes_cli/plugins_dispatch.py`) keeps the
+  first non-empty rewrite and runs no later callback. So `aa_research`
+  owns the one hook: after `bets_summary` the reply is the tool's text
+  only (Casey, 2026-12-07), and otherwise web answers get the footer. An
+  empty rewrite counts as none, so the hook never returns one.
 - The model's recall of market history is unreliable. Asked twice about
   the December 2018 Fed meeting without searching, it gave two different
   dot-plot counts and placed a record Dow point drop on the wrong day.
@@ -438,7 +467,8 @@ confirmed again as Roadmap phases 3 and 5 run.
 | `~/.hermes/config.yaml` | Model, toolsets, headers | Rolled back | Lost. The README blocks re-apply them |
 | `~/.config/systemd/user/`, `/var/lib/systemd/linger/hermes` | The gateway service and start at boot | Rolled back | Lost. README Telegram step 4 |
 | `~/.hermes/plugins/aa_guard/` | The cron guard and offline reply | Rolled back, and so is `cronjob` in Telegram's toolsets | Lost. README Telegram step 5, guard before tool |
-| `~/.hermes/plugins/aa_research/` | The Sources footer and the odds collector | Rolled back | Lost. README Telegram steps 8 and 9 |
+| `~/.hermes/plugins/aa_research/` | The Sources footer, the records reply and the odds collector | Rolled back | Lost. README Telegram steps 8 and 9 |
+| `~/.hermes/plugins/aa_records/` | The `bets_summary` tool | Rolled back, and so is `aa_records` in Telegram's toolsets | Lost. README Telegram step 10 |
 | `~/.cache/auto-agent/odds/` | Cached odds answers and the last known credits left | Rolled back | Lost. Answers are fetched again. With `quota.json` gone the floor is not applied until the next answer that reports the credits left |
 | `~/.hermes/SOUL.md` | The installer's persona plus the standing rules | Rolled back to the snapshot's copy | Lost. README Telegram step 6 appends `hermes-config/SOUL.md` again |
 | `~/records/sports-betting/`, `~/records/finance/` | Casey's bets, holdings and positions, written by the bot | Rolled back | Lost. Copy them to the PC first with README, *Backing up the records*, and copy them back after. Nothing does this on a schedule |

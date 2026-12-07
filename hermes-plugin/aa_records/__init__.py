@@ -1,7 +1,9 @@
-"""aa_records: Casey's betting totals, worked out by code from the bets file.
+"""aa_records: Casey's bets file, read and written by code.
 
 A model's sum cannot be made exact, so the bot calls bets_summary for any
 betting record or total, and this code does the arithmetic. It only reads.
+bet_add records one bet: every field is checked, one row is added, and no
+other byte of the file changes (Phase 20). It writes that one file only.
 Rules (Casey, 2026-12-07, Auto-Agent IMPLEMENT.md Phase 18):
 - Odds are American: a whole number, +100 or more, or -100 or less.
 - Money is exact decimal. Calculated profit and shown figures are rounded to
@@ -14,9 +16,12 @@ Tool handlers are called as handler(args, **kwargs) and return a string
 (tools/registry.py at v0.23.6).
 """
 import csv
+import io
 import json
 import os
 import re
+import tempfile
+import threading
 from datetime import date
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
@@ -31,6 +36,11 @@ NO_DATE = "(no valid date)"
 QUOTE = ("Reply with the `reply` text exactly as given. Do not change, round, add up or add any number. "
          "You may add one short sentence before it.")
 FAILED = "Tell the user this plainly. Do not work out any total yourself."
+TEXT_CELLS = ("book", "sport", "event", "market", "pick")
+DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+NOT_ADDED = "Tell the user the bet was not recorded, and why. Do not say it was recorded."
+
+_write_lock = threading.Lock()  # one add at a time, so two calls cannot both read the same old file
 
 
 class RecordsError(Exception):
@@ -221,6 +231,132 @@ def run(params):
     return json.dumps({"success": True, "reply": reply, "instructions": QUOTE})
 
 
+def _cell(params, name, required=True):
+    """One argument as trimmed text. A number is taken as its text. Raises RowError."""
+    raw = params.get(name)
+    if raw is None:
+        raw = ""
+    if isinstance(raw, bool) or not isinstance(raw, (str, int, float)):
+        raise RowError(f"{name} is not text or a number")
+    value = str(raw).strip()
+    if required and not value:
+        raise RowError(f"{name} is missing")
+    if "\n" in value or "\r" in value:
+        raise RowError(f"{name} has a line break")
+    return value
+
+
+def _cents_cell(raw, name):
+    value = _money(raw, name)
+    if value != cents(value):
+        raise RowError(f'{name} "{raw}" has more than two decimals')
+    return value
+
+
+def new_row(params, today):
+    """bet_add arguments to a row dict as it will be stored. Raises RowError."""
+    row = {name: _cell(params, name) for name in TEXT_CELLS}
+    row["date"] = _cell(params, "date", required=False) or today.isoformat()
+    try:
+        if not DATE.match(row["date"]):
+            raise ValueError
+        date.fromisoformat(row["date"])
+    except ValueError:
+        raise RowError(f'date "{row["date"]}" is not a date written as YYYY-MM-DD') from None
+    row["odds"] = f"{_odds(_cell(params, 'odds')):+d}"
+    row["stake"] = f"{_cents_cell(_cell(params, 'stake'), 'stake'):.2f}"
+    result = _cell(params, "result", required=False).lower()
+    row["result"] = "" if result == "open" else result
+    profit = _cell(params, "profit", required=False)
+    row["profit"] = f"{_cents_cell(profit, 'profit'):.2f}" if profit else ""
+    row["notes"] = _cell(params, "notes", required=False)
+    settle(row)  # the summary's own check, so a row recorded here is a row it can count
+    return row
+
+
+def _same_bet(row):
+    """A row's cells with odds, stake and profit in one spelling, to spot a bet already recorded."""
+    out = []
+    for name in HEADER:
+        cell = row[name].strip()
+        try:
+            if name == "odds":
+                cell = int(cell)
+            elif name in ("stake", "profit") and cell:
+                cell = Decimal(cell)
+            elif name == "result":
+                cell = cell.lower()
+        except (ValueError, InvalidOperation):
+            pass
+        out.append(cell)
+    return out
+
+
+def append_bet(path, row):
+    """Add one row to the end of the bets file and return its line number. Every existing byte
+    is kept. Raises RecordsError when the file cannot be trusted or written, RowError for a
+    bet that is already there."""
+    folder = os.path.dirname(path)
+    tmp = None
+    try:
+        if os.path.exists(path):
+            for line, old in read_bets(path)[0]:
+                if _same_bet(old) == _same_bet(row):
+                    raise RowError(f"the same bet is already on line {line}. If it is a second bet, "
+                                   "add a note that tells them apart")
+            with open(path, "rb") as f:
+                data = f.read()
+            mode = os.stat(path).st_mode & 0o777
+        else:
+            os.makedirs(folder, exist_ok=True)
+            data, mode = ",".join(HEADER).encode(), 0o600
+        if not data.endswith(b"\n"):
+            data += b"\n"
+        text = io.StringIO()
+        csv.writer(text, lineterminator="\n").writerow([row[name] for name in HEADER])
+        fd, tmp = tempfile.mkstemp(dir=folder, prefix=".bets.", suffix=".tmp")
+        with os.fdopen(fd, "wb") as f:
+            f.write(data + text.getvalue().encode())
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp, mode)
+        os.replace(tmp, path)  # the file is the old one or the new one, never half of each
+    except OSError as e:
+        if tmp and os.path.exists(tmp):
+            os.unlink(tmp)
+        raise RecordsError(f"Could not write {SHOWN_PATH}: {e.strerror}.") from None
+    return data.count(b"\n") + 1
+
+
+def format_added(line, row):
+    s = settle(row)
+    out = [f"Recorded on line {line} of {SHOWN_PATH}:"]
+    out += [f"  {name}: {row[name]}" for name in HEADER[:8]]
+    out.append(f"  result: {s['result']}")
+    if row["profit"]:
+        out.append(f"  profit: {_signed(s['profit'])}")
+    if row["notes"]:
+        out.append(f"  notes: {row['notes']}")
+    if s["result"] == "open":
+        out.append(f"Open bet. A win pays {_signed(odds_profit(int(row['odds']), s['stake']))}.")
+    elif s["calculated"]:
+        out.append(f"Profit {_signed(s['profit'])}, calculated from the odds (no profit given).")
+    elif s["profit"] != s["odds_profit"]:
+        out.append(f"The odds give {_signed(s['odds_profit'])}. The profit given is used.")
+    return "\n".join(out)
+
+
+def add(params, today=None):
+    """One bet_add call to a JSON string. Never raises for a bad bet or file."""
+    try:
+        row = new_row(params or {}, today or date.today())
+        with _write_lock:
+            line = append_bet(bets_path(), row)
+    except (RowError, RecordsError) as e:
+        return json.dumps({"success": False, "error": str(e).rstrip(".") + ".", "instructions": NOT_ADDED})
+    return json.dumps({"success": True, "reply": format_added(line, row), "instructions": QUOTE})
+
+
 SCHEMA = {
     "name": "bets_summary",
     "description": ("Casey's betting record and totals from " + SHOWN_PATH + ", worked out by code: wins, losses, "
@@ -234,9 +370,42 @@ SCHEMA = {
 }
 
 
+def _text(what):
+    return {"type": "string", "description": what}
+
+
+ADD_SCHEMA = {
+    "name": "bet_add",
+    "description": ("Record one bet Casey has just told you about in " + SHOWN_PATH + ". The code checks every "
+                    "field and adds one row. It is the only way to record a bet. Pass each value as Casey gave "
+                    "it, and ask Casey for any required value that is missing instead of guessing it. " + QUOTE),
+    "parameters": {"type": "object", "required": list(TEXT_CELLS) + ["odds", "stake"], "properties": {
+        "date": _text("The day the bet was placed, YYYY-MM-DD. Leave out for today."),
+        "book": _text("The sportsbook, for example Bet365 or theScore."),
+        "sport": _text("The sport or league, for example NHL."),
+        "event": _text("The game or event, for example MTL at TOR."),
+        "market": _text("The kind of bet, for example moneyline, spread, total or parlay."),
+        "pick": _text("What Casey bet on."),
+        "odds": _text("American odds as Casey gave them, for example +150 or -110. Never decimal odds."),
+        "stake": _text("The amount staked, for example 20 or 12.50."),
+        "result": {"type": "string", "enum": list(RESULTS) + ["open"],
+                   "description": "Only when the bet is already settled. Leave out for an open bet."},
+        "profit": _text("Only with a result, and only when Casey states what the book paid: the profit or "
+                        "loss, for example 45 or -20. Leave out to have it worked out from the odds."),
+        "notes": _text("Any note Casey gave. Leave out if none."),
+    }},
+}
+
+
 def register(ctx):
-    def handler(args, **kwargs):
+    def summary_handler(args, **kwargs):
         del kwargs
         return run(args)
-    ctx.register_tool(name="bets_summary", toolset=TOOLSET, schema=SCHEMA, handler=handler,
+
+    def add_handler(args, **kwargs):
+        del kwargs
+        return add(args)
+    ctx.register_tool(name="bets_summary", toolset=TOOLSET, schema=SCHEMA, handler=summary_handler,
+                      default_platforms=("telegram",))
+    ctx.register_tool(name="bet_add", toolset=TOOLSET, schema=ADD_SCHEMA, handler=add_handler,
                       default_platforms=("telegram",))

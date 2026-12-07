@@ -1,5 +1,6 @@
 name: aa_records
 version: "1.0"
-description: "Casey's betting record and totals, worked out by code from ~/records/sports-betting/bets.csv. Read-only: one tool, no network, no writes."
+description: "Casey's bets file, ~/records/sports-betting/bets.csv, read and written by code: bets_summary works out the record and totals and only reads, and bet_add checks one bet and adds its row. No network, and no other file is written."
 provides_tools:
   - bets_summary
+  - bet_add

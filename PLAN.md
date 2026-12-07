@@ -122,8 +122,10 @@ commit.
 11. Records kept exactly (Casey, 2026-12-07: "needs to be 100%
     accurate", including bet slips sent as images). First a read-only
     `bets_summary` tool works out betting totals by code (2026-12-07).
-    Then the reply is the tool's text exactly, then tools that add and
-    settle a bet with the `file` toolset taken off Telegram, then a slip
+    Then the reply is the tool's text exactly, then a `bet_add` tool
+    that records one checked bet (2026-12-07), then a tool that settles
+    one, then tools for holdings and positions with the `file` toolset
+    taken off Telegram, then a slip
     image read, shown back and saved only after Casey confirms.
 
 Items 9 and 10 are parked (Casey, 2026-12-07: "tools not really
@@ -364,6 +366,25 @@ Most of this comes from the VM test.
   owns the one hook: after `bets_summary` the reply is the tool's text
   only (Casey, 2026-12-07), and otherwise web answers get the footer. An
   empty rewrite counts as none, so the hook never returns one.
+- `bets_summary` live (2026-12-07): two test bets (a win at +150 for 20,
+  a loss at -110 for 10) came back as the tool's lines only, 1-1-0,
+  settled stake 30.00, profit +20.00, return +66.67%, and an empty file
+  as "No bets recorded yet". The tool was found through tool search with
+  no config change. `hermes plugins enable` adds a plugin's toolset to
+  every platform row in `platform_toolsets` except `cron`, so the
+  Discord, WhatsApp, Slack and Signal rows gained `aa_records`. Those
+  platforms are not set up. The model's write replies still ended with
+  an offer, against the "No closing offers" rule.
+- A new bet is written by code, not the model (2026-12-07). `bet_add`
+  runs the same checks `bets_summary` reads with, so a row it records is
+  a row the totals can count. It keeps every existing byte, adds one
+  row through a temp file and a rename, and refuses a bet identical to
+  one already there, because a retried tool call would record it twice.
+  In the reply hook a tool's success drops only its own failed tries: a
+  bet that was not recorded is said even when a summary in the same turn
+  worked. The `file` toolset stays on Telegram until holdings and
+  positions have tools, so until then only a `SOUL.md` rule keeps the
+  model from writing `bets.csv` itself.
 - The model's recall of market history is unreliable. Asked twice about
   the December 2018 Fed meeting without searching, it gave two different
   dot-plot counts and placed a record Dow point drop on the wrong day.
@@ -468,7 +489,7 @@ confirmed again as Roadmap phases 3 and 5 run.
 | `~/.config/systemd/user/`, `/var/lib/systemd/linger/hermes` | The gateway service and start at boot | Rolled back | Lost. README Telegram step 4 |
 | `~/.hermes/plugins/aa_guard/` | The cron guard and offline reply | Rolled back, and so is `cronjob` in Telegram's toolsets | Lost. README Telegram step 5, guard before tool |
 | `~/.hermes/plugins/aa_research/` | The Sources footer, the records reply and the odds collector | Rolled back | Lost. README Telegram steps 8 and 9 |
-| `~/.hermes/plugins/aa_records/` | The `bets_summary` tool | Rolled back, and so is `aa_records` in Telegram's toolsets | Lost. README Telegram step 10 |
+| `~/.hermes/plugins/aa_records/` | The `bets_summary` and `bet_add` tools | Rolled back, and so is `aa_records` in Telegram's toolsets | Lost. README Telegram step 10 |
 | `~/.cache/auto-agent/odds/` | Cached odds answers and the last known credits left | Rolled back | Lost. Answers are fetched again. With `quota.json` gone the floor is not applied until the next answer that reports the credits left |
 | `~/.hermes/SOUL.md` | The installer's persona plus the standing rules | Rolled back to the snapshot's copy | Lost. README Telegram step 6 appends `hermes-config/SOUL.md` again |
 | `~/records/sports-betting/`, `~/records/finance/` | Casey's bets, holdings and positions, written by the bot | Rolled back | Lost. Copy them to the PC first with README, *Backing up the records*, and copy them back after. Nothing does this on a schedule |

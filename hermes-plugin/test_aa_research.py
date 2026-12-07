@@ -250,6 +250,35 @@ class TestRecordsReply(Base):
         self.assertEqual(self.final("x", turn="t1"), "one")
         self.assertEqual(self.final("y", turn="t2"), f"y\n\n{SEARCHED}\nhttps://example.com/b")
 
+    def test_a_recorded_bet_is_the_whole_reply(self):
+        text = "Recorded on line 3 of records/sports-betting/bets.csv:\n  odds: +150"
+        self.remember("bet_add", summary(text))
+        self.assertEqual(self.final("Done! I recorded it at 2.50. Want me to add another?"), text)
+
+    def test_a_bet_that_was_not_recorded_says_so_never_the_model_text(self):
+        self.remember("bet_add", summary(error='odds "1.91" are not American odds.'))
+        self.assertEqual(self.final("Recorded!"), 'Not recorded: odds "1.91" are not American odds.')
+        self.remember("bet_add", "not json")
+        self.assertEqual(self.final("Recorded!"), "Not recorded: the tool returned an unreadable result.")
+        self.remember("bet_add", json.dumps({"error": "missing required parameter: stake"}))
+        self.assertEqual(self.final("Recorded!"), "Not recorded: missing required parameter: stake")
+
+    def test_an_add_then_a_summary_show_both_in_order(self):
+        self.remember("bet_add", summary("Recorded on line 3"))
+        self.remember("bets_summary", summary("overall"))
+        self.assertEqual(self.final("answer"), "Recorded on line 3\n\noverall")
+
+    def test_a_failed_add_is_not_hidden_by_a_summary_that_worked(self):
+        self.remember("bet_add", summary(error="stake is missing."))
+        self.remember("bets_summary", summary("overall"))
+        self.assertEqual(self.final("Recorded, and here is your record."),
+                         "Not recorded: stake is missing.\n\noverall")
+
+    def test_a_failed_add_is_dropped_when_the_retry_recorded_it(self):
+        self.remember("bet_add", summary(error="stake is missing."))
+        self.remember("bet_add", summary("Recorded on line 3"))
+        self.assertEqual(self.final("answer"), "Recorded on line 3")
+
     def test_records_text_helper_is_pure(self):
         self.assertEqual(self.p.records_text(summary("overall")), (True, "overall"))
         self.assertEqual(self.p.records_text(json.dumps({"error": "x"})),

@@ -375,15 +375,15 @@ fi
 
 8. Install the `aa_research` plugin. After a web search or page read it
    adds a Sources list under the answer, built by code from what the web
-   tools returned, so every link in it was really fetched. After the
-   `bets_summary` tool (step 10) it replaces the reply with the tool's
-   own text instead. The standing rules tell the model not to write its
+   tools returned, so every link in it was really fetched. After a
+   records tool (`bets_summary` or `bet_add`, step 10) it replaces the
+   reply with the tool's own text instead. The standing rules tell the model not to write its
    own list, so run step 6 again whenever `hermes-config/SOUL.md`
    changes:
 
 ```bash
 # Runs in: local terminal, host, in this repo, with the VM running. Safe to run twice: scp overwrites.
-python3 -B hermes-plugin/test_aa_research.py                # must end passed=34 failed=0
+python3 -B hermes-plugin/test_aa_research.py                # must end passed=39 failed=0
 ssh -p 22220 hermes@localhost 'mkdir -p ~/.hermes/plugins/aa_research'
 scp -P 22220 hermes-plugin/aa_research/plugin.yaml hermes-plugin/aa_research/__init__.py hermes@localhost:.hermes/plugins/aa_research/
 ssh -p 22220 hermes@localhost 'ls ~/.hermes/plugins/aa_research'   # must list __init__.py plugin.yaml
@@ -458,14 +458,16 @@ ls ~/.cache/auto-agent/odds                                # cached answers and 
    or DraftKings, so these are US books, not your prices. Not yet run
    live.
 
-10. Install the `aa_records` plugin. Its one tool, `bets_summary`, works
-    out your betting record and totals by code from `bets.csv` (rules
-    under *Keeping track*), and only reads. Run step 6 again first,
-    because the standing rules now tell the bot to use it:
+10. Install the `aa_records` plugin. `bets_summary` works out your
+    betting record and totals by code from `bets.csv` and only reads.
+    `bet_add` checks one new bet and adds its row (rules for both under
+    *Keeping track*). Run step 6 again first, because the standing rules
+    tell the bot to use them. After a change to either plugin, run the
+    first block here and in step 8 again, then restart the gateway:
 
 ```bash
 # Runs in: local terminal, host, in this repo, with the VM running. Safe to run twice: scp overwrites.
-python3 -B hermes-plugin/test_aa_records.py                 # must end passed=36 failed=0
+python3 -B hermes-plugin/test_aa_records.py                 # must end passed=71 failed=0
 ssh -p 22220 hermes@localhost 'mkdir -p ~/.hermes/plugins/aa_records'
 scp -P 22220 hermes-plugin/aa_records/plugin.yaml hermes-plugin/aa_records/__init__.py hermes@localhost:.hermes/plugins/aa_records/
 ssh -p 22220 hermes@localhost 'ls ~/.hermes/plugins/aa_records'   # must list __init__.py plugin.yaml
@@ -490,7 +492,19 @@ grep -n -i 'aa_records' ~/.hermes/logs/gateway.log | tail -n 5   # a load line, 
     "Betting record from", with 1-1-0 and profit +20.00. Then remove the
     two test bets. This needs `aa_research` from step 8 as it is now:
     its hook replaces the model's reply with the tool's text. A scheduled job cannot
-    use the tool: `aa_guard` refuses every toolset but `web`. Not yet run
+    use the tool: `aa_guard` refuses every toolset but `web`. Run live on
+    2026-12-07: the two bets were written with American odds, the record
+    came back as the tool's lines only (1-1-0, +20.00, +66.67%), and
+    after the bets were removed it said no bets are recorded.
+    `hermes plugins enable aa_records` also added `aa_records` to the
+    Discord, WhatsApp, Slack and Signal rows of `platform_toolsets`.
+    None of those is set up, so nothing can use it there, and cron was
+    left as `web`.
+
+    To check `bet_add`, tell the bot a bet in Telegram after `/reset`.
+    The reply must be the tool's lines only, starting "Recorded on
+    line", and "what is my betting record" must count it. Give it
+    decimal odds and the reply must start "Not recorded:". Not yet run
     live.
 
     Hermes v0.23.6 hides plugin tools behind its tool search by default
@@ -596,6 +610,18 @@ the files were still there after a gateway restart.
   the PC first, with the block under *Backing up the records*.
 - Odds are American (+150, -110). The bot asks again if you give
   decimal odds.
+- A new bet is recorded by `bet_add` (Telegram step 10), not by the
+  model writing the file. It needs the book, sport, event, market, pick,
+  odds and stake, and the bot asks for any that is missing. The date is
+  today unless you give one. You can give a result, and what the book
+  paid, for a bet that has already settled. The code refuses decimal
+  odds, a stake that is not more than zero or has more than two
+  decimals, and a bet identical to one already in the file (add a note
+  to record a real second one). It adds one row and leaves every other
+  byte of the file as it was. The reply is the tool's text: "Recorded on
+  line N" and the row as stored, or "Not recorded:" and the reason.
+  Settling a bet is still a file edit by the model, and removing one is
+  yours in the VM.
 - Betting totals come from `bets_summary` (Telegram step 10), which works
   them out by code and only reads. A win at +150 on 20 is +30.00, a win
   at -110 on 20 is +18.18, a loss is minus the stake, and a push or void
@@ -705,7 +731,7 @@ The values the setup applies, and why.
 | `model.context_length` | `131072` | The router's context, stated rather than guessed |
 | `skills.write_approval` | `true` | Skills Hermes writes wait in `~/.hermes/pending/skills/` until you approve them (`/skills pending`, `/skills approve`) |
 | `auxiliary.background_review.enabled` | `false` | Stops the post-run review drafting skills and memory notes on its own |
-| `platform_toolsets.telegram` | `[web, todo, clarify, session_search, memory, cronjob, file, aa_records]` | Telegram chats can search the web, plan, ask you questions, search past chats, keep notes, schedule tasks (guarded by `aa_guard`), get betting totals worked out by code, and read and write files. They cannot run commands |
+| `platform_toolsets.telegram` | `[web, todo, clarify, session_search, memory, cronjob, file, aa_records]` | Telegram chats can search the web, plan, ask you questions, search past chats, keep notes, schedule tasks (guarded by `aa_guard`), get betting totals and record a bet through code, and read and write files. They cannot run commands |
 | `HERMES_WRITE_SAFE_ROOT` (in `~/.hermes/.env`) | `/home/hermes/records` | The file tools may write only under the records folders. Reads are not confined, except that Hermes refuses `.env` and `auth.json` |
 | `ODDS_API_KEY` (in `~/.hermes/.env`) | your key, required by the odds collector | Sent only to The Odds API, as the `apiKey` parameter it requires. Removed from every log line, cache file name and error |
 | `AA_CONTACT` (in `~/.hermes/.env`) | your address, required by the odds collector | The contact in the collector's User-Agent |
@@ -730,8 +756,8 @@ its `SKILL.md` before trusting it.
 | Path | What it is |
 | --- | --- |
 | `hermes-plugin/aa_guard/`, `hermes-plugin/test_aa_guard.py` | The plugin (cron guard and offline reply) and its tests. `python3 hermes-plugin/test_aa_guard.py` must end `passed=41 failed=0` |
-| `hermes-plugin/aa_research/`, `hermes-plugin/test_aa_research.py` | The plugin that writes the code-written parts of a reply (the Sources list, and the `bets_summary` text in place of the model's reply), and its tests. `python3 hermes-plugin/test_aa_research.py` must end `passed=34 failed=0` |
+| `hermes-plugin/aa_research/`, `hermes-plugin/test_aa_research.py` | The plugin that writes the code-written parts of a reply (the Sources list, and the text of `bets_summary` or `bet_add` in place of the model's reply), and its tests. `python3 hermes-plugin/test_aa_research.py` must end `passed=39 failed=0` |
 | `hermes-plugin/aa_research/odds_collect.py`, `hermes-plugin/test_odds_collect.py`, `hermes-plugin/fixtures/odds/` | The Odds API collector (ported from Friends-Hermes), its tests and the API guide's sample responses. `python3 hermes-plugin/test_odds_collect.py` must end `passed=40 failed=0` |
-| `hermes-plugin/aa_records/`, `hermes-plugin/test_aa_records.py` | The plugin whose `bets_summary` tool works out betting totals by code, and its tests. `python3 hermes-plugin/test_aa_records.py` must end `passed=36 failed=0` |
+| `hermes-plugin/aa_records/`, `hermes-plugin/test_aa_records.py` | The plugin whose `bets_summary` tool works out betting totals by code and whose `bet_add` tool records one checked bet, and its tests. `python3 hermes-plugin/test_aa_records.py` must end `passed=71 failed=0` |
 | `hermes-config/SOUL.md` | The standing rules for every answer, appended to `~/.hermes/SOUL.md` in the VM (Telegram step 6) |
 | `PLAN.md`, `AGENTS.md` | The why and the roadmap, and the rules for coding agents |

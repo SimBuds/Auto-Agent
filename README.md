@@ -3,7 +3,8 @@
 Casey's personal Telegram bot for three money lanes: sports betting (Bet365,
 theScore), margin and options trading (Questrade), and crypto (Kraken). It
 is a Hermes agent in a VM. It researches trends and news on request, with a
-quote for each fact and a Sources list, runs scheduled jobs that message
+link for each fact and a Sources list written by code from the pages it
+fetched, runs scheduled jobs that message
 Casey, starting with a morning news digest, and keeps track of the bets,
 holdings and positions Casey tells it about.
 
@@ -372,6 +373,36 @@ fi
    2026-12-06. To undo, set `platform_toolsets.telegram` back to the six
    tools and restart the gateway.
 
+8. Install the `aa_research` plugin. After a web search or page read it
+   adds a Sources list under the answer, built by code from what the web
+   tools returned, so every link in it was really fetched. The standing
+   rules tell the model not to write its own list, so run step 6 again
+   whenever `hermes-config/SOUL.md` changes:
+
+```bash
+# Runs in: local terminal, host, in this repo, with the VM running. Safe to run twice: scp overwrites.
+python3 -B hermes-plugin/test_aa_research.py                # must end passed=21 failed=0
+ssh -p 22220 hermes@localhost 'mkdir -p ~/.hermes/plugins/aa_research'
+scp -P 22220 hermes-plugin/aa_research/plugin.yaml hermes-plugin/aa_research/__init__.py hermes@localhost:.hermes/plugins/aa_research/
+ssh -p 22220 hermes@localhost 'ls ~/.hermes/plugins/aa_research'   # must list __init__.py plugin.yaml
+```
+
+```bash
+# Runs in: inside the VM. Safe to run twice. Telegram is down for about 45 s.
+hermes plugins enable aa_research
+hermes plugins list --plain --no-bundled                    # aa_guard and aa_research must both show enabled
+systemctl --user restart hermes-gateway.service
+sleep 45
+systemctl --user is-active hermes-gateway.service           # must print active
+grep -n -i 'aa_research' ~/.hermes/logs/gateway.log | tail -n 5   # a load line, and no error
+```
+
+   With the plugin on, a reply arrives whole when it is done, with no
+   partial text while the bot works. If the plugin fails on a reply,
+   Hermes sends "This reply was withheld" instead of an unchecked answer.
+   To undo, `hermes plugins disable aa_research`, restart the gateway, and
+   put the Sources rule back in `SOUL.md` from git history.
+
 Once the bot answers and the guard is in, shut the VM down and snapshot it
 again, so a reset keeps the gateway, the guard and the tool limits:
 
@@ -406,8 +437,10 @@ replies steer the next ones. Messages sent while the gateway is down are
 dropped, not queued. `/skills pending` lists skills waiting for approval.
 
 The bot answers under standing rules (`hermes-config/SOUL.md`, Telegram
-step 6). Looked-up facts carry their source and web answers end with a
-Sources list. Anything it did not read this turn is marked as from
+step 6). Looked-up facts carry their link. After a web lookup, code adds a
+Sources list (Telegram step 8): "pages the bot read" when it opened pages,
+or "search results, pages not opened" when it only searched. A link in the
+answer that is not in that list was never opened by the bot. Anything it did not read this turn is marked as from
 memory, and those parts are wrong often enough that they need checking
 before use. It reports what sources say on each side of a trade or bet
 and does not pick one. The rules are instructions to the model, not code,
@@ -436,6 +469,9 @@ stretched)
 ```text
 Research this question and answer it for me: QUESTION. Start with a 3-sentence answer. Then group the evidence under short headings, each claim with a short exact quote from the page and its link. Do not state the same finding twice. End with what is still uncertain and a "Sources" list. Keep it short enough to read on a phone.
 ```
+
+Both patterns end by asking for a "Sources" list, from before code added
+one. Leave that part off now, or the answer carries two lists.
 
 Prices and odds change by the minute. Confirm on the source before acting.
 
@@ -534,5 +570,6 @@ its `SKILL.md` before trusting it.
 | Path | What it is |
 | --- | --- |
 | `hermes-plugin/aa_guard/`, `hermes-plugin/test_aa_guard.py` | The plugin (cron guard and offline reply) and its tests. `python3 hermes-plugin/test_aa_guard.py` must end `passed=41 failed=0` |
+| `hermes-plugin/aa_research/`, `hermes-plugin/test_aa_research.py` | The plugin that adds the code-written Sources list, and its tests. `python3 hermes-plugin/test_aa_research.py` must end `passed=21 failed=0` |
 | `hermes-config/SOUL.md` | The standing rules for every answer, appended to `~/.hermes/SOUL.md` in the VM (Telegram step 6) |
 | `PLAN.md`, `AGENTS.md` | The why and the roadmap, and the rules for coding agents |

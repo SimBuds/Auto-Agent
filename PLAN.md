@@ -113,7 +113,8 @@ commit.
 6. A scheduled morning digest across the three lanes, web tools only.
    Then organizing is tried by hand in the chat: record a bet, a holding
    and a position, and ask for a summary. No code until that shows a gap.
-7. A code-written Sources footer on Telegram answers.
+7. A code-written Sources footer on Telegram answers and scheduled runs
+   (2026-12-06).
 8. The Odds API collector, ported from Friends-Hermes.
 9. Odds lines and scores in chat. The Odds API has no Ontario prices for
    bet365 or DraftKings, so replies say they show US books.
@@ -311,6 +312,18 @@ Most of this comes from the VM test.
   gateway sessions and for cron runs (`agent/prompt_builder.py`,
   `cron/scheduler.py`), and the rules took effect after `/reset` with no
   restart.
+- The Sources footer (plugin `aa_research`, 2026-12-06) follows the
+  Friends-Hermes design, re-read against v0.23.6. `transform_llm_output`
+  fires once per turn in the agent's finalizer whatever the platform
+  (`agent/turn_finalizer.py`), and scheduled runs use platform `cron` and
+  deliver the transformed text (`cron/scheduler.py`), so the digest gets
+  the footer too. A `hold_stream` registration holds every reply in the
+  profile until the rewrite, and a hook that raises gives "This reply was
+  withheld" rather than the unchecked text. `web_search` and
+  `web_extract` are core tools that tool search never hides, so
+  `post_tool_call` sees their own names. The code list is the only list:
+  `SOUL.md` tells the model not to write one (Casey, 2026-12-06), so a
+  link in the answer that is missing from the footer was never opened.
 - The model's recall of market history is unreliable. Asked twice about
   the December 2018 Fed meeting without searching, it gave two different
   dot-plot counts and placed a record Dow point drop on the wrong day.
@@ -403,6 +416,7 @@ confirmed again as Roadmap phases 3 and 5 run.
 | `~/.hermes/config.yaml` | Model, toolsets, headers | Rolled back | Lost. The README blocks re-apply them |
 | `~/.config/systemd/user/`, `/var/lib/systemd/linger/hermes` | The gateway service and start at boot | Rolled back | Lost. README Telegram step 4 |
 | `~/.hermes/plugins/aa_guard/` | The cron guard and offline reply | Rolled back, and so is `cronjob` in Telegram's toolsets | Lost. README Telegram step 5, guard before tool |
+| `~/.hermes/plugins/aa_research/` | The Sources footer | Rolled back | Lost. README Telegram step 8 |
 | `~/.hermes/SOUL.md` | The installer's persona plus the standing rules | Rolled back to the snapshot's copy | Lost. README Telegram step 6 appends `hermes-config/SOUL.md` again |
 | `~/records/sports-betting/`, `~/records/finance/` | Casey's bets, holdings and positions, written by the bot | Rolled back | Lost. Nothing backs them up yet, so copy the files out before a rollback or rebuild |
 | `~/.hermes/cron/jobs.json` | Scheduled jobs | Rolled back | Lost. Recreate by asking in chat |

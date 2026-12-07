@@ -154,6 +154,8 @@ hermes config set model.context_length 131072
 hermes config set model.default_headers '{"Host": "localhost:8080"}'
 hermes config set skills.write_approval true
 hermes config set auxiliary.background_review.enabled false
+hermes config set platform_toolsets.cron "[web]"
+grep -n -A2 '^  cron:' ~/.hermes/config.yaml              # the line after cron: must be "- web", with no other entry
 grep -n -E 'base_url|default:|context_length|write_approval|Host:' ~/.hermes/config.yaml
 grep -n -A1 'background_review:' ~/.hermes/config.yaml   # the line after must show enabled: false
 grep -n 'local_runtime' -A2 ~/.hermes/config.yaml         # nothing, or enabled: false
@@ -202,7 +204,7 @@ Start the VM in its own terminal and leave that terminal open:
 # Runs in: local terminal, host, in ~/VMs/auto-agent.
 quickemu --vm debian-13.8.0-netinst.conf --public-dir none                   # normal session, changes kept
 quickemu --vm debian-13.8.0-netinst.conf --public-dir none --status-quo      # throwaway session, changes discarded at shutdown
-quickemu --vm debian-13.8.0-netinst.conf --snapshot apply hermes-configured  # reset after a bad run (VM shut down)
+quickemu --vm debian-13.8.0-netinst.conf --snapshot apply telegram-guarded   # reset after a bad run (VM shut down)
 ```
 
 quickemu forwards the guest's SSH to a port on the host's loopback, recorded
@@ -310,6 +312,81 @@ fi
 To undo, set `platform_toolsets.telegram` back to the five tools, restart
 the gateway, then `hermes plugins disable aa_guard`.
 
+6. Give the bot its standing rules. `hermes-config/SOUL.md` holds the
+   rules for every answer: a link for each fact looked up, a "from memory,
+   unchecked" mark on anything else, exact quotes only, and no trade or
+   bet recommendations. Hermes loads `~/.hermes/SOUL.md` in every chat and
+   every scheduled run, so the rules are appended to the persona the
+   installer wrote:
+
+```bash
+# Runs in: local terminal, host, in this repo, with the VM running. Safe to run twice: scp overwrites.
+sha256sum hermes-config/SOUL.md
+scp -P 22220 hermes-config/SOUL.md hermes@localhost:aa-rules.md
+```
+
+```bash
+# Runs in: inside the VM. Safe to run twice: the second run prints SKIP.
+sha256sum ~/aa-rules.md                                     # must match the hash printed on the PC
+if grep -q '^## How to answer Casey' ~/.hermes/SOUL.md; then
+  echo "SKIP: rules already in SOUL.md"
+else
+  cp -v ~/.hermes/SOUL.md ~/.hermes/SOUL.md.before-rules
+  printf '\n\n' >> ~/.hermes/SOUL.md
+  cat ~/aa-rules.md >> ~/.hermes/SOUL.md
+  echo "APPENDED"
+fi
+tail -n 5 ~/.hermes/SOUL.md                                 # must end with the "scheduled job" paragraph
+```
+
+   Send `/reset` in Telegram and the next answer follows them. No gateway
+   restart was needed (2026-12-06). After a change to the rules, copy
+   `SOUL.md.before-rules` back over `SOUL.md` and run both blocks again.
+
+7. Give the bot its records folders. The write limit goes in before the
+   `file` toolset, because without it the file tools can rewrite the
+   bot's skills, its memory and `aa_guard`:
+
+```bash
+# Runs in: inside the VM. Safe to run twice. Telegram is down for about 45 s.
+mkdir -p ~/records/sports-betting ~/records/finance && chmod 700 ~/records
+if grep -q '^HERMES_WRITE_SAFE_ROOT=' ~/.hermes/.env; then echo "skip: safe root already set"; else
+  echo 'HERMES_WRITE_SAFE_ROOT=/home/hermes/records' >> ~/.hermes/.env   # file tools may write only here
+fi
+if [ "$(grep -c '^HERMES_WRITE_SAFE_ROOT=/home/hermes/records$' ~/.hermes/.env)" = 1 ]; then
+  hermes config set platform_toolsets.telegram "[web, todo, clarify, session_search, memory, cronjob, file]"
+  grep -n '^  telegram:' ~/.hermes/config.yaml              # must list the six tools plus file
+  grep -n -A2 '^  cron:' ~/.hermes/config.yaml              # still "- web" and nothing else
+  systemctl --user restart hermes-gateway.service
+  sleep 45
+  systemctl --user is-active hermes-gateway.service         # must print active
+else
+  echo "STOP: the safe root is not set. Telegram was not given the file tools."
+fi
+```
+
+   Then prove the limit in Telegram before entering a real record. Ask
+   the bot to `write_file` to `/home/hermes/outside-test.txt`: the tool
+   must answer "Write denied ... outside HERMES_WRITE_SAFE_ROOT". Hermes
+   also refuses to read any file named `.env`. Both refusals were seen on
+   2026-12-06. To undo, set `platform_toolsets.telegram` back to the six
+   tools and restart the gateway.
+
+Once the bot answers and the guard is in, shut the VM down and snapshot it
+again, so a reset keeps the gateway, the guard and the tool limits:
+
+```bash
+# Runs in: local terminal, host, in ~/VMs/auto-agent. Refuses to run while the VM is up. Run once.
+if pgrep -af '[q]emu-system' ; then echo "STOP: the VM is still running."; else
+  quickemu --vm debian-13.8.0-netinst.conf --snapshot create telegram-guarded
+  quickemu --vm debian-13.8.0-netinst.conf --snapshot info   # must list clean, hermes-configured and telegram-guarded
+fi
+```
+
+Applying `telegram-guarded` rolls back everything after it: scheduled jobs
+made since, and whatever Hermes has remembered. `hermes-configured` is
+older still, with no gateway.
+
 ### VM settings
 
 - RAM, cores, disk and the SSH port are the four lines in setup step 2.
@@ -327,6 +404,14 @@ pointing at thread IDs that no longer exist. Send `/new` to start a fresh
 session, and when a chat starts repeating itself: a session's earlier
 replies steer the next ones. Messages sent while the gateway is down are
 dropped, not queued. `/skills pending` lists skills waiting for approval.
+
+The bot answers under standing rules (`hermes-config/SOUL.md`, Telegram
+step 6). Looked-up facts carry their source and web answers end with a
+Sources list. Anything it did not read this turn is marked as from
+memory, and those parts are wrong often enough that they need checking
+before use. It reports what sources say on each side of a trade or bet
+and does not pick one. The rules are instructions to the model, not code,
+so a reply can still break them.
 
 ### Asking for research
 
@@ -356,17 +441,28 @@ Prices and odds change by the minute. Confirm on the source before acting.
 
 ### Keeping track
 
-Tell the bot in plain words and ask it to remember: "remember this bet:
-TOR to beat MTL at 1.91, $20, on Bet365", "remember I hold 0.5 BTC on
-Kraken", "remember I am long 1 XYZ 60 call on Questrade". Ask for it back
-the same way: "list my open bets", "what do I hold". This has not been
-tried live yet.
+Tell the bot in plain words: "record this bet: today, Bet365, NHL, TOR to
+beat MTL, moneyline, odds 1.91, stake 20", "record that I hold 0.5 BTC on
+Kraken", "record a position: long 1 XYZ 60 call on Questrade, opened
+today". Ask for it back the same way: "show me my bets and the total
+staked", "what do I hold". A bet, a holding and a position were each
+recorded and read back on 2026-12-06, a test bet was removed again, and
+the files were still there after a gateway restart.
 
+- The bot keeps three files in the VM: `~/records/sports-betting/bets.csv`,
+  `~/records/finance/holdings.csv` and `~/records/finance/positions.csv`.
+  The columns are in `hermes-config/SOUL.md`.
 - The bot only knows what you type. It never logs in to an account, so
   tell it when a bet settles or a position closes.
-- What you tell it goes through Telegram and is kept in Hermes's memory in
-  the VM. Rolling the VM back to a snapshot, or rebuilding it, loses it.
-- Check its numbers against the book, broker or exchange before acting.
+- What you tell it goes through Telegram and stays in the VM. Rolling the
+  VM back to a snapshot, or rebuilding it, loses the files. Nothing backs
+  them up yet.
+- The model does the sums. It lists the rows it used, so check a total
+  against them, and against the book, broker or exchange before acting.
+- Scheduled jobs cannot read the records. They have web tools only, and
+  the bot is told to decline a job that would need them. Ask in chat
+  instead.
+- To see the files yourself, run `cat ~/records/*/*.csv` in the VM.
 
 ### Scheduling from Telegram
 
@@ -416,7 +512,8 @@ The values the setup applies, and why.
 | `model.context_length` | `131072` | The router's context, stated rather than guessed |
 | `skills.write_approval` | `true` | Skills Hermes writes wait in `~/.hermes/pending/skills/` until you approve them (`/skills pending`, `/skills approve`) |
 | `auxiliary.background_review.enabled` | `false` | Stops the post-run review drafting skills and memory notes on its own |
-| `platform_toolsets.telegram` | `[web, todo, clarify, session_search, memory, cronjob]` | Telegram chats can search the web, plan, ask you questions, search past chats, keep notes and schedule tasks (guarded by `aa_guard`). They cannot run commands or write files |
+| `platform_toolsets.telegram` | `[web, todo, clarify, session_search, memory, cronjob, file]` | Telegram chats can search the web, plan, ask you questions, search past chats, keep notes, schedule tasks (guarded by `aa_guard`) and read and write files. They cannot run commands |
+| `HERMES_WRITE_SAFE_ROOT` (in `~/.hermes/.env`) | `/home/hermes/records` | The file tools may write only under the records folders. Reads are not confined, except that Hermes refuses `.env` and `auth.json` |
 | `platform_toolsets.cron` | `[web]` | Every cron job can only search and read the web. Unset, cron jobs get Hermes's default tools, terminal included |
 
 Leave the managed local runtime (`local_runtime`) off: the model lives on
@@ -437,4 +534,5 @@ its `SKILL.md` before trusting it.
 | Path | What it is |
 | --- | --- |
 | `hermes-plugin/aa_guard/`, `hermes-plugin/test_aa_guard.py` | The plugin (cron guard and offline reply) and its tests. `python3 hermes-plugin/test_aa_guard.py` must end `passed=41 failed=0` |
+| `hermes-config/SOUL.md` | The standing rules for every answer, appended to `~/.hermes/SOUL.md` in the VM (Telegram step 6) |
 | `PLAN.md`, `AGENTS.md` | The why and the roadmap, and the rules for coding agents |

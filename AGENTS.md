@@ -1138,9 +1138,15 @@ repos, and one ended in a colon with no template after it.)
 - **Casey's records come from Casey, and stay in the VM.** The bot helps
   organize Casey's bets, crypto holdings and margin or options positions.
   They enter only when Casey types them in the chat, they are kept in
-  Hermes's memory and notes in the VM, and they never go in a tracked file
-  or come from an account login. (Casey, 2026-12-06, when the
-  interview-practice purpose and the local journal were removed.)
+  the VM (Hermes's memory, and the files under `~/records/sports-betting/`
+  and `~/records/finance/`), and they never go in a tracked file or come
+  from an account login. The bot's file writes are confined to
+  `~/records` by `HERMES_WRITE_SAFE_ROOT`, which is set before the `file`
+  toolset is given and is not removed while the toolset is on. The
+  folders of the same names in this repo are Casey's own, are gitignored,
+  and are not read by the bot. (Casey, 2026-12-06, when the
+  interview-practice purpose and the local journal were removed. Folders
+  added the same day.)
 - **The bot is read-only on money.** It never places a bet, an order, a
   trade, a transfer or a withdrawal, never logs in to a sportsbook, broker
   or exchange (Bet365, theScore, Questrade, Kraken or any other), and holds

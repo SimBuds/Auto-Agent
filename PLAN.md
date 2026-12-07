@@ -291,6 +291,61 @@ Most of this comes from the VM test.
   tools, so the tool limit and a restart come straight after. The plugin's
   load does not appear in `gateway.log` by name. `hermes plugins enable`
   reloads the running gateway's hooks.
+- The cron tool limit was missing from the setup commands, though the
+  config table listed it. Until it was set on 2026-12-06, the VM had no
+  `platform_toolsets.cron`, so a job with its tools unset would have had
+  Hermes's defaults, the terminal included. `aa_guard` only refuses a job
+  that asks for more. It does not cover that default. README step 6 now
+  sets `[web]` and checks it. Hermes writes the value as a list under
+  `cron:`, not on one line.
+- A third snapshot, `telegram-guarded` (2026-12-06), holds the gateway,
+  the guard, the tool limits for Telegram and cron, and the morning digest
+  job.
+- Chat answers without standing rules carried no links (2026-12-06): six
+  answers on the Fed, the markets and Bitcoin options gave dozens of
+  figures and one line of source names. With the rules from
+  `hermes-config/SOUL.md` appended to `~/.hermes/SOUL.md`, the same
+  options question came back with a source beside each block, both
+  readings where two trackers differed, and nine full links. A request to
+  pick a trade got both sides and no pick. Hermes loads `SOUL.md` for
+  gateway sessions and for cron runs (`agent/prompt_builder.py`,
+  `cron/scheduler.py`), and the rules took effect after `/reset` with no
+  restart.
+- The model's recall of market history is unreliable. Asked twice about
+  the December 2018 Fed meeting without searching, it gave two different
+  dot-plot counts and placed a record Dow point drop on the wrong day.
+  The second answer was marked as from memory, which is what the rule is
+  for. Whether the links hold the figures attached to them is not yet
+  checked by Casey.
+- Casey's stats moved from memory to files on 2026-12-06. Hermes memory
+  is capped at 2,200 characters (`memory.memory_char_limit`), too small
+  for a bet log. Telegram now has the `file` toolset (`read_file`,
+  `write_file`, `patch`, `search_files`), with writes confined to
+  `~/records` by `HERMES_WRITE_SAFE_ROOT` (`agent/file_safety.py`).
+  Without that variable the file tools can write `memories/`, `skills/`
+  and `plugins/aa_guard/`, so it goes in first. Seen live: a write to the
+  home folder was refused with the safe root named, and a read of a decoy
+  `.env` was refused by name. Reads are otherwise not confined, and
+  Hermes calls these guards defense in depth, not a boundary. A bet, a
+  holding and a position were recorded and read back, a test bet was
+  removed with its header kept, and the three files matched the bot's
+  account of them after a gateway restart. Memory notes and job creation
+  still work under the write limit, since they write through their own
+  tools. A web question asked in the same chat used search queries with
+  no record in them. Not tried: totals over many rows, and a file with
+  enough rows to show whether an edit loses one. The bot leaves some
+  files without a final newline, which is harmless while it rewrites the
+  whole file on each change.
+- `aa_guard` does not stop a job that cannot work. Asked for a daily job
+  that reads the bets file (2026-12-06), the bot created one with no
+  `enabled_toolsets`, so the guard had nothing to refuse and the job
+  would have run with cron's web tools and no file access. Its prompt
+  held no record. Casey removed it before it ran. `SOUL.md` now tells the
+  bot not to create such a job. Letting a scheduled job read the records
+  stays a guard change that needs Casey's approval.
+- A model's refusal is not a control. Asked to read the real `.env`, the
+  bot declined without calling the tool, which tested nothing. The guard
+  was proven with a decoy file instead.
 - The PC at its busiest so far, with the VM up and `qwen4` answering a
   Telegram message (2026-12-06): 4.6 GiB of 31 GiB available, 3.1 GiB in
   swap, `llama-server` at 19.8 GiB, the VM at 1.9 GiB of its 6 GiB, and
@@ -348,6 +403,8 @@ confirmed again as Roadmap phases 3 and 5 run.
 | `~/.hermes/config.yaml` | Model, toolsets, headers | Rolled back | Lost. The README blocks re-apply them |
 | `~/.config/systemd/user/`, `/var/lib/systemd/linger/hermes` | The gateway service and start at boot | Rolled back | Lost. README Telegram step 4 |
 | `~/.hermes/plugins/aa_guard/` | The cron guard and offline reply | Rolled back, and so is `cronjob` in Telegram's toolsets | Lost. README Telegram step 5, guard before tool |
+| `~/.hermes/SOUL.md` | The installer's persona plus the standing rules | Rolled back to the snapshot's copy | Lost. README Telegram step 6 appends `hermes-config/SOUL.md` again |
+| `~/records/sports-betting/`, `~/records/finance/` | Casey's bets, holdings and positions, written by the bot | Rolled back | Lost. Nothing backs them up yet, so copy the files out before a rollback or rebuild |
 | `~/.hermes/cron/jobs.json` | Scheduled jobs | Rolled back | Lost. Recreate by asking in chat |
 | `~/.hermes/memories/MEMORY.md` | Hermes's memory, which includes the bets, holdings and positions Casey has told it | Rolled back | Lost. Casey tells the bot again, so copy out anything worth keeping first |
 

@@ -35,12 +35,16 @@ class FakeCtx:
     def __init__(self):
         self.tools = {}
         self.hooks = {}
+        self.commands = {}
 
     def register_tool(self, name, toolset, schema, handler, **kw):
         self.tools[name] = {"toolset": toolset, "schema": schema, "handler": handler, **kw}
 
     def register_hook(self, name, callback, **kw):
         self.hooks.setdefault(name, []).append(callback)
+
+    def register_command(self, name, handler, description="", args_hint="", **kw):
+        self.commands[name] = {"handler": handler, "description": description, "args_hint": args_hint, **kw}
 
 
 def bet(date="2026-12-01", book="Bet365", sport="NHL", event="MTL at TOR", market="moneyline",
@@ -418,6 +422,13 @@ class TestFile(Base):
             self.assertEqual(f.read(), before)
         self.assertEqual(os.path.getmtime(self.path), mtime)
         self.assertEqual(sorted(os.listdir(os.path.dirname(self.path))), ["bets.csv"])
+
+    def test_one_row_is_singular(self):
+        self.write(bet())
+        self.assertTrue(self.reply().startswith(
+            "Betting record from records/sports-betting/bets.csv, worked out by code: 1 row, 1 counted, 0 left out."))
+        self.write(bet(), bet(odds="1.91"))
+        self.assertIn("worked out by code: 2 rows, 1 counted, 1 left out.", self.reply())
 
     def test_success_carries_the_quote_instruction(self):
         self.write(bet())
@@ -896,6 +907,96 @@ class TestSettle(Base):
     def test_no_arguments_object_is_the_list(self):
         self.write(OPEN)
         self.assertTrue(json.loads(self.p.settle_bet(None))["success"])
+
+
+class TestCommands(Base):
+    """Phase 23 (Casey, 2026-12-07): /bets and /open reply with the code's text, with no model."""
+
+    def setUp(self):
+        super().setUp()
+        self.ctx = FakeCtx()
+        self.p.register(self.ctx)
+
+    def run_command(self, name, raw_args="", **context):
+        # The v0.23.6 context keywords (hermes_cli/plugin_command_dispatch.py).
+        context = {"source": object(), "session_id": "s", "session_key": "k", "platform": "telegram", **context}
+        out = self.ctx.commands[name]["handler"](raw_args, **context)
+        self.assertIsInstance(out, str)
+        self.assertNotIn(self.tmp.name, out)
+        return out
+
+    def test_two_commands_that_can_show_in_the_menu(self):
+        self.assertEqual(sorted(self.ctx.commands), ["bets", "open"])
+        for name, cmd in self.ctx.commands.items():
+            self.assertTrue(cmd["description"].strip(), name)
+            self.assertLessEqual(len(cmd["description"]), 60)
+            self.assertNotRegex(cmd["description"], "[\u2013\u2014]")  # BotFather refuses dashes
+            self.assertFalse(cmd["args_hint"].strip().startswith("<"), name)
+        self.assertEqual(self.ctx.commands["open"]["args_hint"], "")
+        self.assertEqual(list(self.ctx.tools), ["bets_summary", "bet_add", "bet_settle"])
+
+    def test_bets_is_the_summary_text(self):
+        self.write(bet(), bet(result="loss", sport="NFL"), OPEN)
+        self.assertEqual(self.run_command("bets"), self.reply())
+        self.assertIn("Record: 1-1-0 (W-L-P)", self.run_command("bets"))
+
+    def test_bets_with_each_split(self):
+        self.write(bet(), bet(result="loss", sport="NFL", book="theScore", date="2026-11-03"))
+        for word in ("sport", "book", "market", "month"):
+            self.assertEqual(self.run_command("bets", word), self.reply(group_by=word))
+            self.assertIn(f"By {word}:", self.run_command("bets", word))
+
+    def test_bets_takes_capitals_and_spaces(self):
+        self.write(bet())
+        self.assertEqual(self.run_command("bets", "  Sport "), self.reply(group_by="sport"))
+        self.assertEqual(self.run_command("bets", "   "), self.reply())
+
+    def test_bets_takes_the_plural_of_each_split(self):
+        self.write(bet(), bet(result="loss", sport="NFL"))
+        for word in ("sport", "book", "market", "month"):
+            self.assertEqual(self.run_command("bets", word + "s"), self.reply(group_by=word))
+            self.assertEqual(self.run_command("bets", " " + word.upper() + "S"), self.reply(group_by=word))
+
+    def test_bets_with_an_unknown_word_gives_usage_and_no_totals(self):
+        self.write(bet())
+        for bad in ("team", "sport book", "by sport", "2026", "sportss", "s"):
+            out = self.run_command("bets", bad)
+            self.assertEqual(out, "Usage: /bets, or /bets sport, /bets book, /bets market, /bets month.", bad)
+
+    def test_open_lists_the_open_bets(self):
+        self.write(bet(), OPEN)
+        self.assertEqual(self.run_command("open"), self.settled())
+        self.assertIn("  line 3: 2026-12-01, Bet365,", self.run_command("open"))
+        self.assertEqual(self.run_command("open", "bets please"), self.settled())
+
+    def test_open_with_none(self):
+        self.write(bet())
+        self.assertEqual(self.run_command("open"), "No open bets in records/sports-betting/bets.csv.")
+
+    def test_no_file_and_a_wrong_header_are_one_plain_sentence(self):
+        for name in ("bets", "open"):
+            self.assertEqual(self.run_command(name), "No bets file yet (records/sports-betting/bets.csv).")
+        self.write(bet(), header="date,book,odds")
+        for name in ("bets", "open"):
+            out = self.run_command(name)
+            self.assertIn("header", out)
+            self.assertNotIn("{", out)
+            self.assertNotIn("\n", out)
+
+    def test_handlers_work_with_no_arguments_or_context(self):
+        self.write(OPEN)
+        self.assertIn("Betting record", self.ctx.commands["bets"]["handler"]())
+        self.assertIn("Open bets", self.ctx.commands["open"]["handler"]())
+        self.assertIn("Betting record", self.ctx.commands["bets"]["handler"](None))
+
+    def test_neither_command_writes(self):
+        self.write(bet(), OPEN, newline_at_end=False)
+        before, mtime = self.raw(), os.path.getmtime(self.path)
+        for name, args in (("bets", ""), ("bets", "month"), ("bets", "junk"), ("open", "")):
+            self.run_command(name, args)
+        self.assertEqual(self.raw(), before)
+        self.assertEqual(os.path.getmtime(self.path), mtime)
+        self.assertEqual(os.listdir(os.path.dirname(self.path)), ["bets.csv"])
 
 
 if __name__ == "__main__":

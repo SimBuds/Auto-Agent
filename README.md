@@ -468,7 +468,7 @@ ls ~/.cache/auto-agent/odds                                # cached answers and 
 
 ```bash
 # Runs in: local terminal, host, in this repo, with the VM running. Safe to run twice: scp overwrites.
-python3 -B hermes-plugin/test_aa_records.py                 # must end passed=106 failed=0
+python3 -B hermes-plugin/test_aa_records.py                 # must end passed=118 failed=0
 ssh -p 22220 hermes@localhost 'mkdir -p ~/.hermes/plugins/aa_records'
 scp -P 22220 hermes-plugin/aa_records/plugin.yaml hermes-plugin/aa_records/__init__.py hermes@localhost:.hermes/plugins/aa_records/
 ssh -p 22220 hermes@localhost 'ls ~/.hermes/plugins/aa_records'   # must list __init__.py plugin.yaml
@@ -502,10 +502,37 @@ grep -n -i 'aa_records' ~/.hermes/logs/gateway.log | tail -n 5   # a load line, 
     None of those is set up, so nothing can use it there, and cron was
     left as `web`.
 
+    The plugin also adds two slash commands that run the code with no
+    model in the turn: `/bets` (the record, or `/bets sport`, `/bets
+    book`, `/bets market`, `/bets month` to split it) and `/open` (the
+    open bets with their line numbers). Telegram's menu shows 60
+    commands and Hermes has more than that, so this puts the two at the
+    top of the list:
+
+```bash
+# Runs in: inside the VM. Safe to run twice. Telegram is down for about 45 s.
+hermes config set platforms.telegram.extra.command_menu.priority "[bets, open]"
+grep -n -B3 -A3 'command_menu' ~/.hermes/config.yaml       # must show priority with bets and open under platforms, telegram, extra
+systemctl --user restart hermes-gateway.service
+sleep 45
+systemctl --user is-active hermes-gateway.service           # must print active
+grep -n 'set_my_commands' ~/.hermes/logs/gateway.log | tail -n 3   # three OK lines from this restart
+```
+
+    Both must then show in the menu (reopen the chat if the list looks
+    old) and reply at once with the code's text. Run live on
+    2026-12-07: `/bets`, `/bets sport` and `/open` replied with the
+    code's text, and `/bets sports` got the usage line. The plural is
+    taken as the split since then.
+
     To check `bet_settle`, ask "show my open bets", then say how one
     ended ("line 2 won"). The replies must be the tool's lines only,
     starting "Open bets in" and "Settled line 2", and the betting
-    record must count it. Not yet run live.
+    record must count it. Run live on 2026-12-07: "The Kupp parlay won"
+    came back as "Settled line 2" with profit +11.00, "Actually I lost"
+    as a reopen and then a loss of 2.50 in one reply, and the record
+    showed 0-1-0 and -2.50. "Show my open bets" was answered with
+    `bets_summary`, not the list, so the list was not seen live.
 
     To check `bet_add`, tell the bot a bet in Telegram after `/reset`.
     The reply must be the tool's lines only, starting "Recorded on
@@ -676,6 +703,11 @@ the files were still there after a gateway restart.
   it read and asks before it records anything, and it asks for the
   American odds if the slip shows decimal ones. Check the list against
   the slip: the reading is the model's, not code.
+- `/open` lists the open bets with their line numbers, and `/bets`
+  gives the record (`/bets sport`, `/bets book`, `/bets market` or
+  `/bets month` to split it). They run the code directly, so the reply
+  is immediate and no model is involved. Asking in plain words works
+  too, through the model and the same code.
 - Betting totals come from `bets_summary` (Telegram step 10), which works
   them out by code and only reads. A win at +150 on 20 is +30.00, a win
   at -110 on 20 is +18.18, a loss is minus the stake, and a push or void
@@ -813,6 +845,6 @@ its `SKILL.md` before trusting it.
 | `hermes-plugin/aa_guard/`, `hermes-plugin/test_aa_guard.py` | The plugin (cron guard and offline reply) and its tests. `python3 hermes-plugin/test_aa_guard.py` must end `passed=41 failed=0` |
 | `hermes-plugin/aa_research/`, `hermes-plugin/test_aa_research.py` | The plugin that writes the code-written parts of a reply (the Sources list, and the text of `bets_summary`, `bet_add` or `bet_settle` in place of the model's reply), and its tests. `python3 hermes-plugin/test_aa_research.py` must end `passed=43 failed=0` |
 | `hermes-plugin/aa_research/odds_collect.py`, `hermes-plugin/test_odds_collect.py`, `hermes-plugin/fixtures/odds/` | The Odds API collector (ported from Friends-Hermes), its tests and the API guide's sample responses. `python3 hermes-plugin/test_odds_collect.py` must end `passed=40 failed=0` |
-| `hermes-plugin/aa_records/`, `hermes-plugin/test_aa_records.py` | The plugin whose `bets_summary` tool works out betting totals by code whose `bet_add` tool records one checked bet and whose `bet_settle` tool settles one, and its tests. `python3 hermes-plugin/test_aa_records.py` must end `passed=106 failed=0` |
+| `hermes-plugin/aa_records/`, `hermes-plugin/test_aa_records.py` | The plugin whose `bets_summary` tool works out betting totals by code whose `bet_add` tool records one checked bet, whose `bet_settle` tool settles one, and whose `/bets` and `/open` commands show the same text with no model, and its tests. `python3 hermes-plugin/test_aa_records.py` must end `passed=118 failed=0` |
 | `hermes-config/SOUL.md` | The standing rules for every answer, appended to `~/.hermes/SOUL.md` in the VM (Telegram step 6) |
 | `PLAN.md`, `AGENTS.md` | The why and the roadmap, and the rules for coding agents |

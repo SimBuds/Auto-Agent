@@ -403,6 +403,28 @@ Most of this comes from the VM test.
   checks that the line it will replace parses to the row it checked.
   The line number is still the model's choice, so the reply shows the
   whole row.
+- `bet_settle` live (2026-12-07): a win, then "Actually I lost", which
+  the model handled as a reopen and a loss in one turn, both shown as
+  tool text, and the record then read 0-1-0, -2.50, -100.00%. The model
+  did not use the open list: for "show my open bets" it called
+  `bets_summary`, and for "show me the bet" it read the file and
+  worded the row itself. A list hidden behind a missing argument of the
+  settle tool is not found by the model.
+- `/bets` and `/open` are plugin slash commands (2026-12-07). In
+  v0.23.6 `ctx.register_command` takes a handler called as
+  `handler(raw_args, **context)`, and its text is the reply with no
+  model turn, so no reply hook is involved
+  (`gateway/run_inbound_hooks.py`). Telegram's menu lists built-ins,
+  then plugin commands, then skill commands, capped at 60 (43 were
+  hidden on 2026-12-07). An argument hint that starts with `<` keeps a
+  plugin command out of the menu, and
+  `platforms.telegram.extra.command_menu.priority` ranks named commands
+  before the cap. The menu shows canonical names only, which is why
+  `/new` is there and its alias `/reset` is not.
+- `/bets` and `/open` live (2026-12-07): `/bets` gave 0-1-0 and -2.50,
+  `/bets sport` added the "By sport" section, `/open` gave "No open
+  bets", and `/bets sports` got the usage line. Whether both show in
+  the menu, and the plain-words ask for open bets, were not reported.
 - How a Telegram photo reaches the model (v0.23.6 source, read
   2026-12-07). The adapter saves the largest size to
   `~/.hermes/cache/images` (mode 600, pruned after 24 hours) and the
@@ -533,7 +555,7 @@ confirmed again as Roadmap phases 3 and 5 run.
 | `~/.config/systemd/user/`, `/var/lib/systemd/linger/hermes` | The gateway service and start at boot | Rolled back | Lost. README Telegram step 4 |
 | `~/.hermes/plugins/aa_guard/` | The cron guard and offline reply | Rolled back, and so is `cronjob` in Telegram's toolsets | Lost. README Telegram step 5, guard before tool |
 | `~/.hermes/plugins/aa_research/` | The Sources footer, the records reply and the odds collector | Rolled back | Lost. README Telegram steps 8 and 9 |
-| `~/.hermes/plugins/aa_records/` | The `bets_summary`, `bet_add` and `bet_settle` tools | Rolled back, and so is `aa_records` in Telegram's toolsets | Lost. README Telegram step 10 |
+| `~/.hermes/plugins/aa_records/` | The `bets_summary`, `bet_add` and `bet_settle` tools, and the `/bets` and `/open` commands | Rolled back, and so is `aa_records` in Telegram's toolsets | Lost. README Telegram step 10 |
 | `~/.cache/auto-agent/odds/` | Cached odds answers and the last known credits left | Rolled back | Lost. Answers are fetched again. With `quota.json` gone the floor is not applied until the next answer that reports the credits left |
 | `~/.hermes/SOUL.md` | The installer's persona plus the standing rules | Rolled back to the snapshot's copy | Lost. README Telegram step 6 appends `hermes-config/SOUL.md` again |
 | `~/records/sports-betting/`, `~/records/finance/` | Casey's bets, holdings and positions, written by the bot | Rolled back | Lost. Copy them to the PC first with README, *Backing up the records*, and copy them back after. Nothing does this on a schedule |

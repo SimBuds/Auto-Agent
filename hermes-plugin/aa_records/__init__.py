@@ -5,7 +5,8 @@ betting record or total, and this code does the arithmetic. It only reads.
 bet_add records one bet: every field is checked, one row is added, and no
 other byte of the file changes (Phase 20). bet_settle sets the result and
 profit of one open bet by its line, or lists the open bets (Phase 22). Both
-write that one file only.
+write that one file only. The slash commands /bets and /open reply with the
+same code-written text and no model runs (Phase 23).
 Rules (Casey, 2026-12-07, Auto-Agent IMPLEMENT.md Phase 18):
 - Odds are American: a whole number, +100 or more, or -100 or less.
 - Money is exact decimal. Calculated profit and shown figures are rounded to
@@ -204,7 +205,7 @@ def _totals(t):
 def format_summary(s, group_by=None):
     if not s["rows"]:
         return f"No bets recorded yet in {SHOWN_PATH}."
-    out = [f"Betting record from {SHOWN_PATH}, worked out by code: {s['rows']} rows, "
+    out = [f"Betting record from {SHOWN_PATH}, worked out by code: {s['rows']} row{'' if s['rows'] == 1 else 's'}, "
            f"{len(s['used'])} counted, {len(s['skipped'])} left out.",
            "Record: " + _totals(s["total"])]
     if group_by:
@@ -471,6 +472,30 @@ def settle_bet(params):
     return json.dumps({"success": True, "reply": reply, "instructions": QUOTE})
 
 
+BETS_USAGE = "Usage: /bets, or " + ", ".join(f"/bets {g}" for g in GROUPS) + "."
+
+
+def _plain(result):
+    """A tool's JSON result as the text a slash command replies with."""
+    data = json.loads(result)
+    return data["reply"] if data["success"] else data["error"]
+
+
+def command_bets(raw_args=""):
+    """/bets [sport|book|market|month]: the bets_summary text. Reads only."""
+    word = (raw_args or "").strip().lower()
+    if word.endswith("s") and word[:-1] in GROUPS:  # "/bets sports" means sport
+        word = word[:-1]
+    if word and word not in GROUPS:
+        return BETS_USAGE
+    return _plain(run({"group_by": word}))
+
+
+def command_open():
+    """/open: the open bets and their lines. Reads only."""
+    return _plain(settle_bet({}))
+
+
 SCHEMA = {
     "name": "bets_summary",
     "description": ("Casey's betting record and totals from " + SHOWN_PATH + ", worked out by code: wins, losses, "
@@ -546,3 +571,17 @@ def register(ctx):
                       default_platforms=("telegram",))
     ctx.register_tool(name="bet_settle", toolset=TOOLSET, schema=SETTLE_SCHEMA, handler=settle_handler,
                       default_platforms=("telegram",))
+
+    # Slash commands are called as handler(raw_args, **context) and their text is the reply
+    # (hermes_cli/plugin_command_dispatch.py at v0.23.6). A hint that starts with "<" would
+    # keep a command out of Telegram's menu.
+    def on_bets(raw_args="", **kwargs):
+        del kwargs
+        return command_bets(raw_args)
+
+    def on_open(raw_args="", **kwargs):
+        del raw_args, kwargs
+        return command_open()
+    ctx.register_command("bets", on_bets, description="Your betting record and totals. No AI.",
+                         args_hint="[sport|book|market|month]")
+    ctx.register_command("open", on_open, description="Your open bets and their line numbers. No AI.")

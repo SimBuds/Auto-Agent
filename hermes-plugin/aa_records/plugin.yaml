@@ -1,6 +1,6 @@
 name: aa_records
 version: "1.0"
-description: "Casey's bets file, ~/records/sports-betting/bets.csv, read and written by code: bets_summary works out the record and totals and only reads, bet_add checks one bet and adds its row, and bet_settle sets the result of one open bet by its line. No network, and no other file is written."
+description: "Casey's bets file, ~/records/sports-betting/bets.csv, read and written by code: bets_summary works out the record and totals and only reads, bet_add checks one bet and adds its row, and bet_settle sets the result of one open bet by its line. The slash commands /bets and /open reply with the same text and no model. No network, and no other file is written."
 provides_tools:
   - bets_summary
   - bet_add

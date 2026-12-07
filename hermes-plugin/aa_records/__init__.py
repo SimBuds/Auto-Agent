@@ -3,7 +3,9 @@
 A model's sum cannot be made exact, so the bot calls bets_summary for any
 betting record or total, and this code does the arithmetic. It only reads.
 bet_add records one bet: every field is checked, one row is added, and no
-other byte of the file changes (Phase 20). It writes that one file only.
+other byte of the file changes (Phase 20). bet_settle sets the result and
+profit of one open bet by its line, or lists the open bets (Phase 22). Both
+write that one file only.
 Rules (Casey, 2026-12-07, Auto-Agent IMPLEMENT.md Phase 18):
 - Odds are American: a whole number, +100 or more, or -100 or less.
 - Money is exact decimal. Calculated profit and shown figures are rounded to
@@ -39,6 +41,7 @@ FAILED = "Tell the user this plainly. Do not work out any total yourself."
 TEXT_CELLS = ("book", "sport", "event", "market", "pick")
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 NOT_ADDED = "Tell the user the bet was not recorded, and why. Do not say it was recorded."
+NOT_SETTLED = "Tell the user the bet was not settled, and why. Do not say it was settled."
 
 _write_lock = threading.Lock()  # one add at a time, so two calls cannot both read the same old file
 
@@ -296,8 +299,6 @@ def append_bet(path, row):
     """Add one row to the end of the bets file and return its line number. Every existing byte
     is kept. Raises RecordsError when the file cannot be trusted or written, RowError for a
     bet that is already there."""
-    folder = os.path.dirname(path)
-    tmp = None
     try:
         if os.path.exists(path):
             for line, old in read_bets(path)[0]:
@@ -308,37 +309,55 @@ def append_bet(path, row):
                 data = f.read()
             mode = os.stat(path).st_mode & 0o777
         else:
-            os.makedirs(folder, exist_ok=True)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
             data, mode = ",".join(HEADER).encode(), 0o600
-        if not data.endswith(b"\n"):
-            data += b"\n"
-        text = io.StringIO()
-        csv.writer(text, lineterminator="\n").writerow([row[name] for name in HEADER])
-        fd, tmp = tempfile.mkstemp(dir=folder, prefix=".bets.", suffix=".tmp")
+    except OSError as e:
+        raise RecordsError(f"Could not read {SHOWN_PATH}: {e.strerror}.") from None
+    if not data.endswith(b"\n"):
+        data += b"\n"
+    _write(path, data + _csv_line(row, b"\n"), mode)
+    return data.count(b"\n") + 1
+
+
+def _csv_line(row, ending):
+    text = io.StringIO()
+    csv.writer(text, lineterminator="").writerow([row[name] for name in HEADER])
+    return text.getvalue().encode() + ending
+
+
+def _write(path, data, mode):
+    """Replace the bets file with data. The file is the old one or the new one, never half of
+    each, and no temp file is left behind. Raises RecordsError."""
+    tmp = None
+    try:
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".bets.", suffix=".tmp")
         with os.fdopen(fd, "wb") as f:
-            f.write(data + text.getvalue().encode())
+            f.write(data)
             f.flush()
             os.fsync(f.fileno())
         os.chmod(tmp, mode)
-        os.replace(tmp, path)  # the file is the old one or the new one, never half of each
+        os.replace(tmp, path)
     except OSError as e:
         if tmp and os.path.exists(tmp):
             os.unlink(tmp)
         raise RecordsError(f"Could not write {SHOWN_PATH}: {e.strerror}.") from None
-    return data.count(b"\n") + 1
 
 
 def format_added(line, row):
+    return f"Recorded on line {line} of {SHOWN_PATH}:\n" + _shown(row)
+
+
+def _shown(row):
+    """One row cell by cell as stored, then what its profit is or would be."""
     s = settle(row)
-    out = [f"Recorded on line {line} of {SHOWN_PATH}:"]
-    out += [f"  {name}: {row[name]}" for name in HEADER[:8]]
+    out = [f"  {name}: {row[name].strip()}" for name in HEADER[:8]]
     out.append(f"  result: {s['result']}")
-    if row["profit"]:
+    if row["profit"].strip():
         out.append(f"  profit: {_signed(s['profit'])}")
-    if row["notes"]:
-        out.append(f"  notes: {row['notes']}")
+    if row["notes"].strip():
+        out.append(f"  notes: {row['notes'].strip()}")
     if s["result"] == "open":
-        out.append(f"Open bet. A win pays {_signed(odds_profit(int(row['odds']), s['stake']))}.")
+        out.append(f"Open bet. A win pays {_signed(odds_profit(_odds(row['odds']), s['stake']))}.")
     elif s["calculated"]:
         out.append(f"Profit {_signed(s['profit'])}, calculated from the odds (no profit given).")
     elif s["profit"] != s["odds_profit"]:
@@ -355,6 +374,101 @@ def add(params, today=None):
     except (RowError, RecordsError) as e:
         return json.dumps({"success": False, "error": str(e).rstrip(".") + ".", "instructions": NOT_ADDED})
     return json.dumps({"success": True, "reply": format_added(line, row), "instructions": QUOTE})
+
+
+def _open_bets(rows):
+    """[(line, row, stake)] for every readable open bet, in file order."""
+    out = []
+    for line, row in rows:
+        try:
+            s = settle(row)
+        except RowError:
+            continue
+        if s["result"] == "open":
+            out.append((line, row, s["stake"]))
+    return out
+
+
+def format_open(found):
+    if not found:
+        return f"No open bets in {SHOWN_PATH}."
+    out = [f"Open bets in {SHOWN_PATH}:"]
+    for line, row, stake in found:
+        cells = ", ".join(row[name].strip() for name in HEADER[:7])
+        out.append(f"  line {line}: {cells}, stake {cents(stake):.2f}")
+    total = cents(sum((stake for _, _, stake in found), Decimal("0")))
+    out.append(f"{len(found)} open bet{'' if len(found) == 1 else 's'}, {total:.2f} staked.")
+    return "\n".join(out)
+
+
+def change_row(path, line, result, profit):
+    """Set the result and profit cells of the bet on one line. Every other line is kept byte for
+    byte. Returns (the row's old settle(), the new row). Raises RowError or RecordsError."""
+    rows, skipped = read_bets(path)
+    if line == 1:
+        raise RowError("line 1 is the header, not a bet")
+    for bad, why in skipped:
+        if bad == line:
+            raise RowError(f"line {line} cannot be read: {why}")
+    row = dict(rows).get(line)
+    if row is None:
+        raise RowError(f"there is no bet on line {line}")
+    if any("\n" in cell or "\r" in cell for cell in row.values()):
+        raise RowError(f"the bet ending on line {line} has a line break inside a cell. Fix it by hand")
+    try:
+        before = settle(row)
+    except RowError as e:
+        raise RowError(f"line {line} cannot be read: {e}") from None
+    if result == "open":
+        if before["result"] == "open":
+            raise RowError(f"the bet on line {line} is already open")
+    elif before["result"] != "open":
+        raise RowError(f"the bet on line {line} is already settled as {before['result']}. "
+                       "Set it to open first to change it")
+    new = dict(row, result="" if result == "open" else result,
+               profit=f"{_cents_cell(profit, 'profit'):.2f}" if profit else "")
+    settle(new)
+    try:
+        with open(path, "rb") as f:
+            lines = f.read().splitlines(keepends=True)
+        mode = os.stat(path).st_mode & 0o777
+    except OSError as e:
+        raise RecordsError(f"Could not read {SHOWN_PATH}: {e.strerror}.") from None
+    old = lines[line - 1]
+    if next(csv.reader([old.decode()]), None) != [row[name] for name in HEADER]:
+        # The line about to be replaced is not the row that was checked. Never write on a guess.
+        raise RecordsError(f"Line {line} of {SHOWN_PATH} did not match the bet read from it. Nothing was changed.")
+    lines[line - 1] = _csv_line(new, old[len(old.rstrip(b"\r\n")):])
+    _write(path, b"".join(lines), mode)
+    return before, new
+
+
+def format_settled(line, before, row):
+    if row["result"]:
+        return f"Settled line {line} of {SHOWN_PATH}:\n" + _shown(row)
+    return (f"Reopened line {line} of {SHOWN_PATH}:\n" + _shown(row)
+            + f"\nIt was {before['result']}, profit {_signed(before['profit'])}.")
+
+
+def settle_bet(params):
+    """One bet_settle call to a JSON string. Never raises for a bad request or file."""
+    params = params or {}
+    try:
+        line = _cell(params, "line", required=False)
+        if not line:
+            reply = format_open(_open_bets(read_bets(bets_path())[0]))
+        else:
+            if not re.fullmatch(r"-?\d+", line):
+                raise RowError(f'line "{line}" is not a whole number')
+            line = int(line)
+            result = _cell(params, "result").lower()
+            profit = _cell(params, "profit", required=False)
+            with _write_lock:
+                before, row = change_row(bets_path(), line, result, profit)
+            reply = format_settled(line, before, row)
+    except (RowError, RecordsError) as e:
+        return json.dumps({"success": False, "error": str(e).rstrip(".") + ".", "instructions": NOT_SETTLED})
+    return json.dumps({"success": True, "reply": reply, "instructions": QUOTE})
 
 
 SCHEMA = {
@@ -397,6 +511,23 @@ ADD_SCHEMA = {
 }
 
 
+SETTLE_SCHEMA = {
+    "name": "bet_settle",
+    "description": ("Set the result of one open bet in " + SHOWN_PATH + ", by its line number. It is the only way "
+                    "to settle a bet. Call it with no line to list the open bets and their line numbers, and do "
+                    "that first unless the line is already known from this chat. Never guess a line. Settle a "
+                    "bet only when Casey says how it ended. " + QUOTE),
+    "parameters": {"type": "object", "properties": {
+        "line": {"type": "integer", "description": "The bet's line in the file, as the list and bet_add show it. "
+                                                   "Leave out to list the open bets."},
+        "result": {"type": "string", "enum": list(RESULTS) + ["open"],
+                   "description": "How the bet ended. open undoes a settled bet, clearing its result and profit."},
+        "profit": _text("Only when Casey states what the book paid and it is not what the odds give (a boost or "
+                        "a cash-out): the profit or loss, for example 45 or -7.50. Leave out otherwise."),
+    }},
+}
+
+
 def register(ctx):
     def summary_handler(args, **kwargs):
         del kwargs
@@ -407,5 +538,11 @@ def register(ctx):
         return add(args)
     ctx.register_tool(name="bets_summary", toolset=TOOLSET, schema=SCHEMA, handler=summary_handler,
                       default_platforms=("telegram",))
+
+    def settle_handler(args, **kwargs):
+        del kwargs
+        return settle_bet(args)
     ctx.register_tool(name="bet_add", toolset=TOOLSET, schema=ADD_SCHEMA, handler=add_handler,
+                      default_platforms=("telegram",))
+    ctx.register_tool(name="bet_settle", toolset=TOOLSET, schema=SETTLE_SCHEMA, handler=settle_handler,
                       default_platforms=("telegram",))

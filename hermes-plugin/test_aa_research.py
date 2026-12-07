@@ -279,6 +279,25 @@ class TestRecordsReply(Base):
         self.remember("bet_add", summary("Recorded on line 3"))
         self.assertEqual(self.final("answer"), "Recorded on line 3")
 
+    def test_a_settled_bet_is_the_whole_reply(self):
+        self.remember("bet_settle", summary("Settled line 2 of records/sports-betting/bets.csv:\n  result: win"))
+        self.assertEqual(self.final("Nice win! That pays $35."),
+                         "Settled line 2 of records/sports-betting/bets.csv:\n  result: win")
+
+    def test_a_bet_that_was_not_settled_says_so(self):
+        self.remember("bet_settle", summary(error="there is no bet on line 9."))
+        self.assertEqual(self.final("Settled!"), "Not settled: there is no bet on line 9.")
+
+    def test_a_failed_settle_is_not_hidden_by_a_summary_that_worked(self):
+        self.remember("bet_settle", summary(error="the bet on line 2 is already settled as win."))
+        self.remember("bets_summary", summary("overall"))
+        self.assertEqual(self.final("Done."), "Not settled: the bet on line 2 is already settled as win.\n\noverall")
+
+    def test_the_open_list_then_a_settle_show_both(self):
+        self.remember("bet_settle", summary("Open bets in records/sports-betting/bets.csv:\n  line 2: x"))
+        self.remember("bet_settle", summary("Settled line 2"))
+        self.assertEqual(self.final("ok"), "Open bets in records/sports-betting/bets.csv:\n  line 2: x\n\nSettled line 2")
+
     def test_records_text_helper_is_pure(self):
         self.assertEqual(self.p.records_text(summary("overall")), (True, "overall"))
         self.assertEqual(self.p.records_text(json.dumps({"error": "x"})),

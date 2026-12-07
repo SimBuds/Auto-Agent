@@ -123,10 +123,11 @@ commit.
     accurate", including bet slips sent as images). First a read-only
     `bets_summary` tool works out betting totals by code (2026-12-07).
     Then the reply is the tool's text exactly, then a `bet_add` tool
-    that records one checked bet (2026-12-07), then a tool that settles
-    one, then tools for holdings and positions with the `file` toolset
-    taken off Telegram, then a slip
-    image read, shown back and saved only after Casey confirms.
+    that records one checked bet (2026-12-07), then `bet_settle`, which
+    settles one by its line (2026-12-07), then tools for holdings and positions with the `file` toolset
+    taken off Telegram. Bet slip photos came before settling (Casey,
+    2026-12-07): the model reads the slip, shows the fields and records
+    through `bet_add` only after Casey confirms.
 
 Items 9 and 10 are parked (Casey, 2026-12-07: "tools not really
 needed").
@@ -385,6 +386,49 @@ Most of this comes from the VM test.
   worked. The `file` toolset stays on Telegram until holdings and
   positions have tools, so until then only a `SOUL.md` rule keeps the
   model from writing `bets.csv` itself.
+- `bet_add` live (2026-12-07): a bet typed as one comma list was
+  recorded on line 2 with today's date, and the reply was the tool's
+  lines only. Sent a second time, the model asked through `clarify`
+  whether it was a second bet, and offered yes as the recommended
+  answer. Given odds of 1.91, it asked for American odds. Both times it
+  never called the tool, so the code's refusals are proven by tests
+  only. Asked to remove the bet, the model did it with the `file`
+  tools and its own wording.
+- A bet is settled by code, by its line (2026-12-07). `bet_settle`
+  lists the open bets with their lines when called with no line. It
+  changes the result and profit cells of one open bet and keeps every
+  other line byte for byte, line endings included. A settled bet is
+  refused until it is set back to `open`, so a wrong line cannot
+  overwrite a stored payout in one call. Before writing, the code
+  checks that the line it will replace parses to the row it checked.
+  The line number is still the model's choice, so the reply shows the
+  whole row.
+- How a Telegram photo reaches the model (v0.23.6 source, read
+  2026-12-07). The adapter saves the largest size to
+  `~/.hermes/cache/images` (mode 600, pruned after 24 hours) and the
+  caption becomes the message text. `agent.image_input_mode` is `auto`,
+  and for a custom endpoint the capability lookup in
+  `agent/image_routing.py` finds nothing, so a helper call to the same
+  model describes the photo in two to four sentences and the chat model
+  sees only that. `model.supports_vision: true` sends the image itself,
+  at full size. Setting `image_input_mode: native` alone is undone by
+  `agent/vision_message_prep.py`. No `vision` toolset is needed. The
+  router serves `qwen4` with image input.
+- A slip photo is read by the model, and code cannot check it. A plugin
+  tool is not told the photo's path (`tools/calls.py`), so no tool can
+  read the slip. The guard is Casey's two looks: the field list before
+  recording, and the row `bet_add` stored. Confirming first is a
+  `SOUL.md` rule. A draft-then-confirm tool was not built, because the
+  model could call both steps itself.
+- Slip photos live (2026-12-07), with `model.supports_vision: true`: a
+  same game parlay slip was read exactly (three legs, the game, stake
+  2.50, +440, return 13.50). The bot named the missing book and asked
+  before recording, and `bet_add` stored it. The code's +11.00 on a
+  win plus the 2.50 stake equals the slip's 13.50 return, which checks
+  the odds and the stake against the slip. The model wrote the market
+  as "same game parlay" and shortened the event and the legs, so text
+  cells are its wording, not the slip's. A photo that was not a slip
+  was described and not recorded.
 - The model's recall of market history is unreliable. Asked twice about
   the December 2018 Fed meeting without searching, it gave two different
   dot-plot counts and placed a record Dow point drop on the wrong day.
@@ -489,7 +533,7 @@ confirmed again as Roadmap phases 3 and 5 run.
 | `~/.config/systemd/user/`, `/var/lib/systemd/linger/hermes` | The gateway service and start at boot | Rolled back | Lost. README Telegram step 4 |
 | `~/.hermes/plugins/aa_guard/` | The cron guard and offline reply | Rolled back, and so is `cronjob` in Telegram's toolsets | Lost. README Telegram step 5, guard before tool |
 | `~/.hermes/plugins/aa_research/` | The Sources footer, the records reply and the odds collector | Rolled back | Lost. README Telegram steps 8 and 9 |
-| `~/.hermes/plugins/aa_records/` | The `bets_summary` and `bet_add` tools | Rolled back, and so is `aa_records` in Telegram's toolsets | Lost. README Telegram step 10 |
+| `~/.hermes/plugins/aa_records/` | The `bets_summary`, `bet_add` and `bet_settle` tools | Rolled back, and so is `aa_records` in Telegram's toolsets | Lost. README Telegram step 10 |
 | `~/.cache/auto-agent/odds/` | Cached odds answers and the last known credits left | Rolled back | Lost. Answers are fetched again. With `quota.json` gone the floor is not applied until the next answer that reports the credits left |
 | `~/.hermes/SOUL.md` | The installer's persona plus the standing rules | Rolled back to the snapshot's copy | Lost. README Telegram step 6 appends `hermes-config/SOUL.md` again |
 | `~/records/sports-betting/`, `~/records/finance/` | Casey's bets, holdings and positions, written by the bot | Rolled back | Lost. Copy them to the PC first with README, *Backing up the records*, and copy them back after. Nothing does this on a schedule |

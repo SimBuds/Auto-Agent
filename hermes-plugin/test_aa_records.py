@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for the aa_records plugin's bets_summary and bet_add tools. No Hermes, no network.
+"""Tests for the aa_records plugin's bets_summary, bet_add and bet_settle tools. No Hermes, no network.
 
     python3 hermes-plugin/test_aa_records.py
 
@@ -113,6 +113,25 @@ class Base(unittest.TestCase):
         self.assertEqual(self.raw(), before)
         return data["error"]
 
+    def settle(self, **args):
+        out = self.p.settle_bet(args)
+        self.assertIsInstance(out, str)
+        return json.loads(out)
+
+    def settled(self, **args):
+        data = self.settle(**args)
+        self.assertTrue(data["success"], data)
+        return data["reply"]
+
+    def unsettled(self, **args):
+        """The reason, after checking that nothing was written."""
+        before = self.raw()
+        data = self.settle(**args)
+        self.assertFalse(data["success"], data)
+        self.assertNotIn("reply", data)
+        self.assertEqual(self.raw(), before)
+        return data["error"]
+
     def raw(self):
         try:
             with open(self.path, "rb") as f:
@@ -125,10 +144,15 @@ class Base(unittest.TestCase):
 
 
 class TestRegister(Base):
-    def test_two_tools_in_their_own_toolset_on_telegram(self):
+    def test_three_tools_in_their_own_toolset_on_telegram(self):
         ctx = FakeCtx()
         self.p.register(ctx)
-        self.assertEqual(list(ctx.tools), ["bets_summary", "bet_add"])
+        self.assertEqual(list(ctx.tools), ["bets_summary", "bet_add", "bet_settle"])
+        st = ctx.tools["bet_settle"]["schema"]["parameters"]
+        self.assertEqual(sorted(st["properties"]), ["line", "profit", "result"])
+        self.assertEqual(st["properties"]["result"]["enum"], ["win", "loss", "push", "void", "open"])
+        self.assertEqual(st["properties"]["line"]["type"], "integer")
+        self.assertNotIn("required", st)
         for name, tool in ctx.tools.items():
             self.assertEqual(tool["toolset"], "aa_records")
             self.assertEqual(tool["schema"]["name"], name)
@@ -141,6 +165,14 @@ class TestRegister(Base):
                          ["book", "date", "event", "market", "notes", "odds", "pick", "profit", "result", "sport",
                           "stake"])
         self.assertEqual(ctx.hooks, {})
+
+    def test_settle_handler_takes_args_and_any_context_and_returns_a_string(self):
+        ctx = FakeCtx()
+        self.p.register(ctx)
+        self.write(bet(result=""))
+        out = ctx.tools["bet_settle"]["handler"]({"line": 2, "result": "win"}, task_id="t", session_id="s")
+        self.assertTrue(json.loads(out)["success"], out)
+        self.assertIn(",win,,", self.lines()[1])
 
     def test_add_handler_takes_args_and_any_context_and_returns_a_string(self):
         ctx = FakeCtx()
@@ -622,6 +654,248 @@ class TestAdd(Base):
         for bad in (None, {}):
             out = json.loads(self.p.add(bad, today=TODAY))
             self.assertFalse(out["success"])
+
+
+OPEN = bet(result="")
+
+
+class TestSettle(Base):
+    """Phase 22 (Casey, 2026-12-07): bet_settle changes the result and profit of one open bet."""
+
+    def test_a_win_at_plus_odds(self):
+        self.write(bet(result="loss"), OPEN)
+        r = self.settled(line=3, result="win")
+        self.assertEqual(self.lines(), [HEADER, bet(result="loss"), bet(result="win"), ""])
+        self.assertTrue(r.startswith("Settled line 3 of records/sports-betting/bets.csv:"), r)
+        for part in ("event: MTL at TOR", "pick: TOR", "odds: +150", "stake: 20", "result: win",
+                     "Profit +30.00, calculated from the odds"):
+            self.assertIn(part, r)
+
+    def test_each_result(self):
+        for result, odds, says in (("win", "-110", "+18.18"), ("loss", "+150", "-20.00"), ("push", "+150", "+0.00"),
+                                   ("void", "-110", "+0.00")):
+            self.write(bet(result="", odds=odds))
+            r = self.settled(line=2, result=result)
+            self.assertEqual(self.lines()[1], bet(result=result, odds=odds))
+            self.assertIn(f"Profit {says}, calculated from the odds", r)
+
+    def test_result_is_read_without_case_or_spaces(self):
+        self.write(OPEN)
+        self.settled(line=2, result=" Win ")
+        self.assertEqual(self.lines()[1], bet(result="win"))
+
+    def test_a_given_profit_is_stored_to_the_cent(self):
+        self.write(OPEN)
+        r = self.settled(line=2, result="win", profit="45")
+        self.assertEqual(self.lines()[1], bet(result="win", profit="45.00"))
+        self.assertIn("profit: +45.00", r)
+        self.assertIn("The odds give +30.00. The profit given is used.", r)
+
+    def test_a_given_profit_equal_to_the_odds_is_not_flagged(self):
+        self.write(OPEN)
+        r = self.settled(line=2, result="win", profit=30)
+        self.assertEqual(self.lines()[1], bet(result="win", profit="30.00"))
+        self.assertNotIn("The odds give", r)
+        self.assertNotIn("calculated", r)
+
+    def test_a_cash_out_loss(self):
+        self.write(OPEN)
+        self.settled(line=2, result="loss", profit="-7.5")
+        self.assertEqual(self.lines()[1], bet(result="loss", profit="-7.50"))
+
+    def test_no_line_lists_the_open_bets_and_changes_nothing(self):
+        self.write(bet(), OPEN, bet(odds="1.91", result=""), bet(result="", pick="MTL", odds="-110", stake="12.5",
+                                                                  date="2026-12-03", book="theScore"))
+        before = self.raw()
+        for args in ({}, {"line": None}, {"line": ""}, {"result": "win"}):
+            r = self.settled(**args)
+            self.assertEqual(self.raw(), before)
+            self.assertEqual(r.split("\n"), [
+                "Open bets in records/sports-betting/bets.csv:",
+                "  line 3: 2026-12-01, Bet365, NHL, MTL at TOR, moneyline, TOR, +150, stake 20.00",
+                "  line 5: 2026-12-03, theScore, NHL, MTL at TOR, moneyline, MTL, -110, stake 12.50",
+                "2 open bets, 32.50 staked."])
+
+    def test_one_open_bet_is_singular(self):
+        self.write(OPEN)
+        self.assertTrue(self.settled().endswith("1 open bet, 20.00 staked."))
+
+    def test_no_open_bets(self):
+        self.write(bet())
+        self.assertEqual(self.settled(), "No open bets in records/sports-betting/bets.csv.")
+        self.write()
+        self.assertEqual(self.settled(), "No open bets in records/sports-betting/bets.csv.")
+
+    def test_no_file(self):
+        self.assertIn("No bets file", self.unsettled())
+        self.assertIn("No bets file", self.unsettled(line=2, result="win"))
+        self.assertIsNone(self.raw())
+
+    def test_a_wrong_header_is_refused(self):
+        self.write(OPEN, header="date,book,odds,stake,result")
+        self.assertIn("header", self.unsettled(line=2, result="win"))
+
+    def test_a_line_with_no_bet_is_refused(self):
+        self.write(OPEN, "", OPEN)
+        self.assertIn("header", self.unsettled(line=1, result="win"))
+        for line in (3, 5, 99, 0, -2):
+            self.assertIn(f"no bet on line {line}", self.unsettled(line=line, result="win"), line)
+
+    def test_a_line_given_as_text_is_taken_and_anything_else_refused(self):
+        self.write(OPEN, OPEN)
+        self.settled(line="3", result="win")
+        self.assertEqual(self.lines()[1:3], [OPEN, bet(result="win")])
+        for bad in ("two", "2.5", 2.5, True, [2], "2 or 3"):
+            self.assertIn("line", self.unsettled(line=bad, result="win"), bad)
+
+    def test_a_settled_bet_is_refused_and_its_result_named(self):
+        self.write(bet(result="win", profit="45"))
+        for result in ("win", "loss", "void"):
+            why = self.unsettled(line=2, result=result)
+            self.assertIn("already settled as win", why)
+            self.assertIn("open", why)
+
+    def test_open_clears_a_settled_bet_and_says_what_it_was(self):
+        self.write(bet(result="win", profit="45"), bet(result="loss"))
+        r = self.settled(line=2, result="open")
+        self.assertEqual(self.lines()[1:3], [OPEN, bet(result="loss")])
+        self.assertTrue(r.startswith("Reopened line 2 of records/sports-betting/bets.csv:"), r)
+        self.assertIn("It was win, profit +45.00.", r)
+        self.assertIn("result: open", r)
+        self.assertIn("A win pays +30.00.", r)
+        r = self.settled(line=3, result="open")
+        self.assertIn("It was loss, profit -20.00.", r)
+
+    def test_open_on_an_open_bet_is_refused(self):
+        self.write(OPEN)
+        self.assertIn("already open", self.unsettled(line=2, result="open"))
+
+    def test_a_missing_or_unknown_result_is_refused(self):
+        self.write(OPEN)
+        for bad in (None, "", "  "):
+            self.assertIn("result is missing", self.unsettled(line=2, result=bad), bad)
+        for bad in ("won", "cashed out", 1, True):
+            self.assertIn("result", self.unsettled(line=2, result=bad), bad)
+
+    def test_a_profit_with_open_is_refused(self):
+        self.write(bet())
+        self.assertIn("profit", self.unsettled(line=2, result="open", profit="5"))
+
+    def test_a_bad_profit_is_refused(self):
+        self.write(OPEN)
+        self.assertIn("not a number", self.unsettled(line=2, result="win", profit="lots"))
+        self.assertIn("two decimals", self.unsettled(line=2, result="win", profit="30.001"))
+        self.assertIn("profit", self.unsettled(line=2, result="win", profit=["30"]))
+
+    def test_a_row_that_cannot_be_read_is_refused_with_the_reason(self):
+        self.write(bet(result="", odds="1.91"), "a,b,c", bet(result="", stake="-5"))
+        self.assertIn("American odds", self.unsettled(line=2, result="win"))
+        self.assertIn("3 columns", self.unsettled(line=3, result="win"))
+        self.assertIn("more than zero", self.unsettled(line=4, result="win"))
+
+    def test_other_rows_are_kept_byte_for_byte(self):
+        odd = '2026-12-02, Bet365 ,NHL,"MTL at TOR, game ""7""",moneyline,TOR,150,20,WIN,,"a, b"'
+        self.write(odd, OPEN, bet(odds="1.91"), "", "junk", newline_at_end=False)
+        self.settled(line=3, result="loss")
+        self.assertEqual(self.lines(), [HEADER, odd, bet(result="loss"), bet(odds="1.91"), "", "junk"])
+
+    def test_the_last_line_with_no_newline_gets_none(self):
+        self.write(bet(), OPEN, newline_at_end=False)
+        self.settled(line=3, result="push")
+        self.assertEqual(self.raw().decode(), "\n".join((HEADER, bet(), bet(result="push"))))
+
+    def test_windows_line_endings_are_kept(self):
+        os.makedirs(os.path.dirname(self.path))
+        with open(self.path, "wb") as f:
+            f.write("\r\n".join((HEADER, OPEN, bet(), "")).encode())
+        self.settled(line=2, result="win")
+        self.assertEqual(self.raw().decode(), "\r\n".join((HEADER, bet(result="win"), bet(), "")))
+
+    def test_a_byte_order_mark_is_kept(self):
+        self.write(OPEN, header="\ufeff" + HEADER)
+        self.settled(line=2, result="win")
+        self.assertEqual(self.raw().decode(), "\ufeff" + HEADER + "\n" + bet(result="win") + "\n")
+
+    def test_a_comma_and_a_quote_in_the_settled_row_survive(self):
+        self.write('2026-12-02,Bet365,NHL,"MTL at TOR, game ""7""",moneyline,TOR,+150,20,,,"boost, 20%"')
+        self.settled(line=2, result="win")
+        rows, skipped = self.p.read_bets(self.path)
+        self.assertEqual(skipped, [])
+        self.assertEqual(rows[0][1]["event"], 'MTL at TOR, game "7"')
+        self.assertEqual(rows[0][1]["notes"], "boost, 20%")
+        self.assertEqual(rows[0][1]["result"], "win")
+
+    def test_a_row_with_a_line_break_in_a_cell_is_refused(self):
+        self.write('2026-12-02,Bet365,NHL,MTL at TOR,moneyline,TOR,+150,20,,,"one\ntwo"', OPEN)
+        self.assertIn("line break", self.unsettled(line=3, result="win"))
+        self.settled(line=4, result="win")
+        self.assertEqual(self.lines()[3], bet(result="win"))
+
+    def test_a_line_that_is_not_the_row_that_was_checked_is_never_written(self):
+        self.write(bet(), OPEN)
+        real = self.p.read_bets
+        self.p.read_bets = lambda path: ([(2, rows[1][1])] if (rows := real(path)[0]) else [], [])
+        try:
+            why = self.unsettled(line=2, result="win")
+        finally:
+            self.p.read_bets = real
+        self.assertIn("did not match", why)
+
+    def test_the_summary_counts_the_settled_bet(self):
+        self.write(OPEN, OPEN.replace("TOR,+150", "MTL,-110"))
+        self.settled(line=2, result="win")
+        self.settled(line=3, result="loss", profit="-20")
+        t = self.summary()["total"]
+        self.assertEqual((t["wins"], t["losses"], t["open"], t["profit"]), (1, 1, 0, Decimal("10.00")))
+
+    def test_a_bet_recorded_by_bet_add_is_listed_and_settled_by_its_line(self):
+        self.write(bet())
+        self.assertIn("Recorded on line 3 ", self.added())
+        self.assertIn("  line 3: 2026-12-05, Bet365,", self.settled())
+        self.assertIn("Settled line 3 ", self.settled(line=3, result="win"))
+        self.assertEqual(self.settled(), "No open bets in records/sports-betting/bets.csv.")
+
+    def test_a_failed_write_leaves_the_old_file_and_no_temp_file(self):
+        self.write(OPEN)
+        before = self.raw()
+        real = os.replace
+
+        def broken(*a, **k):
+            raise OSError(28, "No space left on device")
+        os.replace = broken
+        try:
+            data = self.settle(line=2, result="win")
+        finally:
+            os.replace = real
+        self.assertFalse(data["success"], data)
+        self.assertIn("No space left", data["error"])
+        self.assertEqual(self.raw(), before)
+        self.assertEqual(os.listdir(os.path.dirname(self.path)), ["bets.csv"])
+
+    def test_the_file_keeps_its_permissions_and_no_other_file_appears(self):
+        self.write(OPEN)
+        os.chmod(self.path, 0o640)
+        self.settled(line=2, result="win")
+        self.assertEqual(os.stat(self.path).st_mode & 0o777, 0o640)
+        self.assertEqual([os.path.join(d, f) for d, _, fs in os.walk(self.tmp.name) for f in fs], [self.path])
+
+    def test_reasons_end_with_one_period_and_name_no_outside_path(self):
+        self.write(bet(), OPEN)
+        for args in ({"line": 2, "result": "win"}, {"line": 9, "result": "win"}, {"line": 3}, {"line": "x", "result": "win"}):
+            out = self.p.settle_bet(args)
+            why = json.loads(out)["error"]
+            self.assertTrue(why.endswith(".") and not why.endswith(".."), why)
+            self.assertNotIn(self.tmp.name, out)
+        self.assertNotIn(self.tmp.name, self.p.settle_bet({"line": 3, "result": "win"}))
+
+    def test_instructions(self):
+        self.write(OPEN)
+        self.assertIn("exactly", self.settle()["instructions"])
+        self.assertIn("not settled", self.settle(line=9, result="win")["instructions"])
+
+    def test_no_arguments_object_is_the_list(self):
+        self.write(OPEN)
+        self.assertTrue(json.loads(self.p.settle_bet(None))["success"])
 
 
 if __name__ == "__main__":

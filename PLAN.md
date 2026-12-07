@@ -301,7 +301,9 @@ Most of this comes from the VM test.
   `cron:`, not on one line.
 - A third snapshot, `telegram-guarded` (2026-12-06), holds the gateway,
   the guard, the tool limits for Telegram and cron, and the morning digest
-  job.
+  job. It predates the standing rules, the `file` toolset, the records
+  folders and `aa_research` (all 2026-12-06 and after), so applying it
+  loses those and the records. Back the records up first.
 - Chat answers without standing rules carried no links (2026-12-06): six
   answers on the Fed, the markets and Bitcoin options gave dozens of
   figures and one line of source names. With the rules from
@@ -324,6 +326,15 @@ Most of this comes from the VM test.
   `post_tool_call` sees their own names. The code list is the only list:
   `SOUL.md` tells the model not to write one (Casey, 2026-12-06), so a
   link in the answer that is missing from the footer was never opened.
+- The footer live (2026-12-07). The 7:00 digest ended with the pages-read
+  label and six links: its five item links and one page it read and left
+  out. A chat price question ended with the search-results label and
+  five links, and the model wrote no list of its own. A sum and a records
+  question got no footer. Two things showed up. A price question was
+  answered from search snippets with no page opened, which the label
+  says. The model's own links can differ from the fetched address in
+  small ways (a missing `www.`, a trailing slash). The digest still shows
+  two lists until its job prompt drops its Sources line.
 - The model's recall of market history is unreliable. Asked twice about
   the December 2018 Fed meeting without searching, it gave two different
   dot-plot counts and placed a record Dow point drop on the wrong day.
@@ -363,8 +374,19 @@ Most of this comes from the VM test.
   Telegram message (2026-12-06): 4.6 GiB of 31 GiB available, 3.1 GiB in
   swap, `llama-server` at 19.8 GiB, the VM at 1.9 GiB of its 6 GiB, and
   the GPU at 7.1 of 10 GiB. The gateway in the VM idles at 269 MB. If the
-  PC starts to swap hard, the VM can drop to 4 GiB, or the bot can go back
-  to `qwen`.
+  PC starts to swap hard, the bot can go back to `qwen`.
+- The VM has 3 GB since 2026-12-07, down from 6 GB (Casey, on the ZBOX's
+  2 GB having carried a gateway). After the restart the guest showed
+  2.8 GiB in total, 618 MiB used, 2.2 GiB available and no swap in use,
+  with the gateway active. While the bot answered a Telegram message it
+  showed 730 MiB used, 2.1 GiB available and still no swap, from one
+  reading. README step 2 builds a new VM at 3 GB.
+- The bot shares the router with Local-LLM's own runs, and the router
+  holds one model at a time. The 7:00 digest, or any chat message, makes
+  it load `qwen4` and unload whatever else was loaded, which breaks a
+  Local-LLM eval pass in progress. For such a run, shut the VM down or
+  keep clear of 7:00 and of the chat. A day with the VM off has no digest
+  (2026-12-07).
 - A plain `curl` from the VM to `10.0.2.2:8080` gets HTTP 403 from the
   router's Host check. The setup checks send `Host: localhost:8080`.
   `aa_guard`'s health check needs no header, because any HTTP answer counts
@@ -418,7 +440,7 @@ confirmed again as Roadmap phases 3 and 5 run.
 | `~/.hermes/plugins/aa_guard/` | The cron guard and offline reply | Rolled back, and so is `cronjob` in Telegram's toolsets | Lost. README Telegram step 5, guard before tool |
 | `~/.hermes/plugins/aa_research/` | The Sources footer | Rolled back | Lost. README Telegram step 8 |
 | `~/.hermes/SOUL.md` | The installer's persona plus the standing rules | Rolled back to the snapshot's copy | Lost. README Telegram step 6 appends `hermes-config/SOUL.md` again |
-| `~/records/sports-betting/`, `~/records/finance/` | Casey's bets, holdings and positions, written by the bot | Rolled back | Lost. Nothing backs them up yet, so copy the files out before a rollback or rebuild |
+| `~/records/sports-betting/`, `~/records/finance/` | Casey's bets, holdings and positions, written by the bot | Rolled back | Lost. Copy them to the PC first with README, *Backing up the records*, and copy them back after. Nothing does this on a schedule |
 | `~/.hermes/cron/jobs.json` | Scheduled jobs | Rolled back | Lost. Recreate by asking in chat |
 | `~/.hermes/memories/MEMORY.md` | Hermes's memory, which includes the bets, holdings and positions Casey has told it | Rolled back | Lost. Casey tells the bot again, so copy out anything worth keeping first |
 

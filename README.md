@@ -31,7 +31,7 @@ host (this PC)                               VM (QEMU, user-mode NAT)
 Telegram (your phone)   <-----------------   Hermes's Telegram gateway and cron
 ```
 
-**You need:** `quickemu`, about 6 GB of free RAM and 40 GB of disk, and the
+**You need:** `quickemu`, about 3 GB of free RAM and 40 GB of disk, and the
 Local-LLM router on the PC's loopback (models `gemma`, `qwen`, `qwen4`,
 `lite`, context 131,072). This bot uses `qwen4`.
 
@@ -51,7 +51,7 @@ host` (the PC) or `inside the VM`.
 quickemu --version                          # 4.9.9 was used to write this guide
 ss -ltn | grep ':8080 '                     # must show 127.0.0.1:8080 (the router, loopback only)
 curl -s http://127.0.0.1:8080/health        # must print {"status":"ok"}
-free -g                                     # room for a 6 GB VM next to the models
+free -g                                     # room for a 3 GB VM next to the models
 ls ~/VMs                                    # must not list auto-agent yet
 ```
 
@@ -64,7 +64,7 @@ REL=13.8.0                                    # EDIT to the release that `quickg
 CONF="debian-$REL-netinst.conf"
 if quickget debian "$REL" netinst && [ -f "$CONF" ] && grep -q '^iso=' "$CONF"; then
   sed -i '/^ram=/d;/^cpu_cores=/d;/^disk_size=/d;/^ssh_port=/d' "$CONF"
-  printf 'ram="6G"\ncpu_cores="4"\ndisk_size="40G"\nssh_port="22220"\n' >> "$CONF"
+  printf 'ram="3G"\ncpu_cores="4"\ndisk_size="40G"\nssh_port="22220"\n' >> "$CONF"
   cat "$CONF"                                 # must show guest_os, disk_img, iso and the four lines above
   quickemu --vm "$CONF" --public-dir none     # boots the installer
 else
@@ -421,8 +421,11 @@ older still, with no gateway.
 ### VM settings
 
 - RAM, cores, disk and the SSH port are the four lines in setup step 2.
-  6 GB and 4 cores leave room for a model that offloads to the CPU. More
-  can push the host into swap.
+  3 GB is enough for the gateway, which idles under 1 GB in the guest
+  (2026-12-07), and it leaves the host's RAM for a model that offloads to
+  the CPU. More can push the host into swap. To change it on an existing
+  VM, shut the VM down, edit `ram=` in the `.conf` file and start it
+  again.
 - A different port or user: use them in your SSH and `scp` commands.
 
 ## Using it
@@ -491,14 +494,54 @@ the files were still there after a gateway restart.
 - The bot only knows what you type. It never logs in to an account, so
   tell it when a bet settles or a position closes.
 - What you tell it goes through Telegram and stays in the VM. Rolling the
-  VM back to a snapshot, or rebuilding it, loses the files. Nothing backs
-  them up yet.
+  VM back to a snapshot, or rebuilding it, loses the files. Copy them to
+  the PC first, with the block under *Backing up the records*.
 - The model does the sums. It lists the rows it used, so check a total
   against them, and against the book, broker or exchange before acting.
 - Scheduled jobs cannot read the records. They have web tools only, and
   the bot is told to decline a job that would need them. Ask in chat
   instead.
 - To see the files yourself, run `cat ~/records/*/*.csv` in the VM.
+
+#### Backing up the records
+
+Nothing copies the records out of the VM on its own. Run this before a
+snapshot rollback or a rebuild, and after any day you recorded something
+you would not want to type again. Each run makes a new dated folder on
+the PC and changes nothing in the VM. First run on 2026-12-07: three
+files came over, at the sizes the VM showed. Putting a copy back has not
+been tried.
+
+```bash
+# Runs in: local terminal, host, with the VM running. Safe to run twice: each run makes a new folder.
+DEST=~/records-backup/$(date +%F-%H%M%S)
+mkdir -p "$DEST" && chmod 700 ~/records-backup
+scp -P 22220 -r hermes@localhost:records "$DEST"/
+ls -lR "$DEST"
+find "$DEST" -name '*.csv' | wc -l      # must print 3, or fewer if the bot has not made a file yet
+```
+
+The copy holds your real figures. `~/records-backup` is outside this repo
+on purpose, so keep it out of any git repository and any synced folder
+you share. If `scp` prints an error, nothing was copied, and the dated
+folder is empty.
+
+To put a copy back after a rollback or a rebuild, do README Telegram
+step 7 first so the folders and the write limit exist, then:
+
+```bash
+# Runs in: local terminal, host, with the VM running. Overwrites the VM's three files with the copy. Not undoable, so back up first if the VM's files hold anything newer.
+SRC=~/records-backup/2026-01-01-000000      # edit: the dated folder to restore, from ls ~/records-backup
+if [ -d "$SRC/records" ]; then
+  scp -P 22220 -r "$SRC"/records hermes@localhost:
+  ssh -p 22220 hermes@localhost 'wc -c ~/records/*/*.csv'
+else
+  echo "STOP: $SRC/records does not exist. Nothing was copied."
+fi
+```
+
+Then ask the bot "show me my bets" and "what do I hold" and compare with
+the copy.
 
 ### Scheduling from Telegram
 

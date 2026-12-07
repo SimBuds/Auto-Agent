@@ -115,7 +115,7 @@ commit.
    and a position, and ask for a summary. No code until that shows a gap.
 7. A code-written Sources footer on Telegram answers and scheduled runs
    (2026-12-06).
-8. The Odds API collector, ported from Friends-Hermes.
+8. The Odds API collector, ported from Friends-Hermes (2026-12-07).
 9. Odds lines and scores in chat. The Odds API has no Ontario prices for
    bet365 or DraftKings, so replies say they show US books.
 10. Cron jobs may use the odds tools, only with Casey's approval.
@@ -434,11 +434,12 @@ confirmed again as Roadmap phases 3 and 5 run.
 
 | Path in the VM | Holds | `--snapshot apply` | Rebuild |
 |---|---|---|---|
-| `~/.hermes/.env` | Bot token, allowed user ID, `AA_ROUTER_URL`, later the odds API key | Rolled back | Lost. Casey runs `hermes gateway setup` again and README Telegram step 5 |
+| `~/.hermes/.env` | Bot token, allowed user ID, `AA_ROUTER_URL`, `HERMES_WRITE_SAFE_ROOT`, the odds key and `AA_CONTACT` | Rolled back | Lost. Casey runs `hermes gateway setup` again and README Telegram steps 5, 7 and 9 |
 | `~/.hermes/config.yaml` | Model, toolsets, headers | Rolled back | Lost. The README blocks re-apply them |
 | `~/.config/systemd/user/`, `/var/lib/systemd/linger/hermes` | The gateway service and start at boot | Rolled back | Lost. README Telegram step 4 |
 | `~/.hermes/plugins/aa_guard/` | The cron guard and offline reply | Rolled back, and so is `cronjob` in Telegram's toolsets | Lost. README Telegram step 5, guard before tool |
-| `~/.hermes/plugins/aa_research/` | The Sources footer | Rolled back | Lost. README Telegram step 8 |
+| `~/.hermes/plugins/aa_research/` | The Sources footer and the odds collector | Rolled back | Lost. README Telegram steps 8 and 9 |
+| `~/.cache/auto-agent/odds/` | Cached odds answers and the last known credits left | Rolled back | Lost. Answers are fetched again. With `quota.json` gone the floor is not applied until the next answer that reports the credits left |
 | `~/.hermes/SOUL.md` | The installer's persona plus the standing rules | Rolled back to the snapshot's copy | Lost. README Telegram step 6 appends `hermes-config/SOUL.md` again |
 | `~/records/sports-betting/`, `~/records/finance/` | Casey's bets, holdings and positions, written by the bot | Rolled back | Lost. Copy them to the PC first with README, *Backing up the records*, and copy them back after. Nothing does this on a schedule |
 | `~/.hermes/cron/jobs.json` | Scheduled jobs | Rolled back | Lost. Recreate by asking in chat |

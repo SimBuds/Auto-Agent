@@ -403,6 +403,59 @@ grep -n -i 'aa_research' ~/.hermes/logs/gateway.log | tail -n 5   # a load line,
    To undo, `hermes plugins disable aa_research`, restart the gateway, and
    put the Sources rule back in `SOUL.md` from git history.
 
+9. Optional until the odds tools arrive (roadmap item 9): the Odds API
+   collector. It reads odds, lines and scores from
+   [The Odds API](https://the-odds-api.com) v4 and prints JSON. The bot
+   cannot run it yet, because Telegram has no terminal tool, so for now
+   it is run by hand to check the key. Signing up for a key is yours to
+   do. Copy it into the plugin folder:
+
+```bash
+# Runs in: local terminal, host, in this repo, with the VM running. Safe to run twice: scp overwrites.
+python3 -B hermes-plugin/test_odds_collect.py               # must end passed=40 failed=0
+scp -P 22220 hermes-plugin/aa_research/odds_collect.py hermes@localhost:.hermes/plugins/aa_research/
+ssh -p 22220 hermes@localhost 'ls ~/.hermes/plugins/aa_research'   # must list __init__.py odds_collect.py plugin.yaml
+```
+
+   Add the key and your contact address to `.env`. The key is typed at a
+   hidden prompt, so it never appears in a command line or the shell
+   history:
+
+```bash
+# Runs in: inside the VM. Safe to run twice: each line is skipped when its key exists.
+ENVF=~/.hermes/.env
+if grep -q '^ODDS_API_KEY=' "$ENVF"; then echo "skip: ODDS_API_KEY already set"; else
+  read -rs -p 'The Odds API key: ' K; echo
+  case "$K" in ''|*[!A-Za-z0-9]*) echo "STOP: that is not a key (letters and digits only). Nothing changed." ;;
+    *) printf 'ODDS_API_KEY=%s\n' "$K" >> "$ENVF" && echo "added ODDS_API_KEY (${#K} characters)" ;; esac
+  unset K
+fi
+CONTACT='you@example.invalid'   # EDIT: your contact address, sent in the User-Agent
+grep -q '^AA_CONTACT=' "$ENVF" && echo "skip: AA_CONTACT already set" || { printf 'AA_CONTACT=%s\n' "$CONTACT" >> "$ENVF"; echo "added AA_CONTACT"; }
+grep -c '^ODDS_API_KEY=' "$ENVF"                           # must print 1 (a count, never the key)
+grep '^AA_CONTACT=' "$ENVF"                                # must show your address, not you@example.invalid
+```
+
+   Check it. The two settings are loaded in a subshell only, so they do
+   not stay in your shell. The sports list costs no credits, and the
+   `h2h` call costs 1:
+
+```bash
+# Runs in: inside the VM. Prints JSON, logs to stderr. Safe to run twice: a repeat within 6 hours is served from the cache.
+cd ~/.hermes/plugins/aa_research
+( set -a; . <(grep -E '^(ODDS_API_KEY|AA_CONTACT)=' ~/.hermes/.env); set +a
+  python3 -B odds_collect.py sports | head -n 12
+  python3 -B odds_collect.py odds icehockey_nhl h2h | head -n 12 )
+ls ~/.cache/auto-agent/odds                                # cached answers and quota.json
+```
+
+   Each must print JSON with `source`, `fetched_at`, `from_cache` and
+   `credits_remaining`, and no key. Exit 1 is a missing or refused key or
+   contact, 2 a bad sport, market or day count, and 3 the API failing or
+   the quota floor reached. The Odds API has no Ontario prices for bet365
+   or DraftKings, so these are US books, not your prices. Not yet run
+   live.
+
 Once the bot answers and the guard is in, shut the VM down and snapshot it
 again, so a reset keeps the gateway, the guard and the tool limits:
 
@@ -593,6 +646,9 @@ The values the setup applies, and why.
 | `auxiliary.background_review.enabled` | `false` | Stops the post-run review drafting skills and memory notes on its own |
 | `platform_toolsets.telegram` | `[web, todo, clarify, session_search, memory, cronjob, file]` | Telegram chats can search the web, plan, ask you questions, search past chats, keep notes, schedule tasks (guarded by `aa_guard`) and read and write files. They cannot run commands |
 | `HERMES_WRITE_SAFE_ROOT` (in `~/.hermes/.env`) | `/home/hermes/records` | The file tools may write only under the records folders. Reads are not confined, except that Hermes refuses `.env` and `auth.json` |
+| `ODDS_API_KEY` (in `~/.hermes/.env`) | your key, required by the odds collector | Sent only to The Odds API, as the `apiKey` parameter it requires. Removed from every log line, cache file name and error |
+| `AA_CONTACT` (in `~/.hermes/.env`) | your address, required by the odds collector | The contact in the collector's User-Agent |
+| `AA_CACHE_DIR`, `ODDS_CACHE_TTL`, `ODDS_FRESH_MIN_AGE`, `ODDS_QUOTA_FLOOR` (optional, in `~/.hermes/.env`) | `~/.cache/auto-agent`, `21600`, `600`, `25` | Where answers and the last known quota are kept (under `odds/`), how many seconds an answer is reused, how old a cached answer must be before `--fresh` refetches it, and the credits below which paid calls stop. Cached answers and the sports list still work below the floor |
 | `platform_toolsets.cron` | `[web]` | Every cron job can only search and read the web. Unset, cron jobs get Hermes's default tools, terminal included |
 
 Leave the managed local runtime (`local_runtime`) off: the model lives on
@@ -614,5 +670,6 @@ its `SKILL.md` before trusting it.
 | --- | --- |
 | `hermes-plugin/aa_guard/`, `hermes-plugin/test_aa_guard.py` | The plugin (cron guard and offline reply) and its tests. `python3 hermes-plugin/test_aa_guard.py` must end `passed=41 failed=0` |
 | `hermes-plugin/aa_research/`, `hermes-plugin/test_aa_research.py` | The plugin that adds the code-written Sources list, and its tests. `python3 hermes-plugin/test_aa_research.py` must end `passed=21 failed=0` |
+| `hermes-plugin/aa_research/odds_collect.py`, `hermes-plugin/test_odds_collect.py`, `hermes-plugin/fixtures/odds/` | The Odds API collector (ported from Friends-Hermes), its tests and the API guide's sample responses. `python3 hermes-plugin/test_odds_collect.py` must end `passed=40 failed=0` |
 | `hermes-config/SOUL.md` | The standing rules for every answer, appended to `~/.hermes/SOUL.md` in the VM (Telegram step 6) |
 | `PLAN.md`, `AGENTS.md` | The why and the roadmap, and the rules for coding agents |

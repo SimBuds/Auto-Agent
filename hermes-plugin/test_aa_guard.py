@@ -54,7 +54,10 @@ class Base(unittest.TestCase):
         self.assertIsNone(self.call(args, tool), f"blocked: {args!r}")
 
 
-CREATE = {"action": "create", "schedule": "every day at 8am", "prompt": "Top llama.cpp news, with links."}
+# A create with no toolsets. Refused since Phase 26: on Hermes v1.0.0 such a job got the cron platform's
+# tools, which included aa_records (a probe job read the betting record, 2026-12-08).
+BARE = {"action": "create", "schedule": "every day at 8am", "prompt": "Top llama.cpp news, with links."}
+CREATE = {**BARE, "enabled_toolsets": ["web"]}
 
 
 class TestRegister(Base):
@@ -74,17 +77,38 @@ class TestRegister(Base):
 
 
 class TestToolsets(Base):
-    def test_create_with_no_toolsets_allowed(self):
-        self.assertAllowed(dict(CREATE))
+    def test_create_with_no_toolsets_blocked(self):
+        self.assertBlocked(dict(BARE))
+        self.assertBlocked(dict(BARE), tool="cronjob_manage")
 
-    def test_toolsets_none_allowed(self):
-        self.assertAllowed({**CREATE, "enabled_toolsets": None})
+    def test_create_with_toolsets_none_blocked(self):
+        self.assertBlocked({**BARE, "enabled_toolsets": None})
+
+    def test_block_message_tells_the_model_what_to_send(self):
+        self.assertIn('["web"]', self.call(dict(BARE))["message"])
+
+    def test_create_with_a_missing_or_odd_action_is_held_to_the_create_rule(self):
+        for action in (None, "", "Create", " create ", 7):
+            self.assertBlocked({**BARE, "action": action})
+        self.assertBlocked({k: v for k, v in BARE.items() if k != "action"})
+
+    def test_web_and_records_blocked(self):
+        self.assertBlocked({**BARE, "enabled_toolsets": ["web", "aa_records"]})
+        self.assertBlocked({**BARE, "enabled_toolsets": ["aa_records"]})
+
+    def test_update_without_toolsets_allowed(self):
+        self.assertAllowed({"action": "update", "job_id": "abc123", "schedule": "every day at 9am"})
+        self.assertAllowed({"action": "update", "job_id": "abc123", "enabled_toolsets": None})
+        self.assertAllowed({"action": "update", "job_id": "abc123", "enabled_toolsets": ["web"]})
+
+    def test_update_emptying_toolsets_blocked(self):
+        self.assertBlocked({"action": "update", "job_id": "abc123", "enabled_toolsets": []})
 
     def test_web_only_allowed(self):
         self.assertAllowed({**CREATE, "enabled_toolsets": ["web"]})
 
-    def test_empty_list_allowed(self):
-        self.assertAllowed({**CREATE, "enabled_toolsets": []})
+    def test_empty_list_blocked(self):
+        self.assertBlocked({**BARE, "enabled_toolsets": []})
 
     def test_web_and_terminal_blocked(self):
         self.assertBlocked({**CREATE, "enabled_toolsets": ["web", "terminal"]})

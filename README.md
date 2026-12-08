@@ -118,9 +118,9 @@ sudo apt install -y git       # the installer needs git, and netinst lacks it
 
 ```bash
 # Runs in: inside the VM, as your user. Opens the installer in less: read it, q to leave, and the install runs.
-HERMES_TAG=v0.23.6
-HERMES_COMMIT=a6d60eda2aa6d0bf59189a79647ca8e35600a141     # what the v0.23.6 tag points at
-INSTALLER_SHA=8d965a522cc93defb2690c3928591fb0a2a8b85e8ed727efe385cf868a89068a
+HERMES_TAG=v1.0.0
+HERMES_COMMIT=2e0157dd930767521e3f9ed1a7f61a7b59a0576d     # what the v1.0.0 tag points at
+INSTALLER_SHA=834210f073bf44b46d7831cb909287a5582de9dcad322c76e8fd7a70339faa39
 curl -fsSL "https://raw.githubusercontent.com/NousResearch/hermes-agent/$HERMES_TAG/scripts/install.sh" -o install.sh
 if echo "$INSTALLER_SHA  install.sh" | sha256sum -c -; then   # must print install.sh: OK
   less install.sh             # read what it installs (uv, Python, dependencies). q to leave
@@ -133,7 +133,8 @@ fi
 ```bash
 # Runs in: inside the VM, as your user.
 source ~/.bashrc
-hermes --version              # must print 0.23.6
+hermes --version              # must print 1.0.0
+hermes plugins list --plain --no-bundled      # see the note on default plugins below
 ```
 
 The version is pinned. `aa_guard` was read against this release's cron tool
@@ -142,6 +143,28 @@ first. `--non-interactive` skips API-key setup and the messaging gateway
 service. The two `--skip` flags leave out Chromium and the computer-use
 driver, which this bot has no toolset for. The next step sets the endpoint,
 and the gateway stays off.
+
+Hermes installs the plugins its catalog marks as default by itself, at
+the end of an install and again from the background when it starts. On
+the 2026-12-08 upgrade to v1.0.0 that was four: the Hermes Mobile
+connector (16 `mobile_*` tools and 13 hooks), `google` (a Gemini model
+provider), and `qqbot` and `weixin` (chat platforms that used to be built
+in). This bot uses none of them and nobody here has read them, so remove
+every plugin that is not one of ours. A default you remove is recorded
+and does not come back.
+
+```bash
+# Runs in: inside the VM. Safe to re-run: it removes nothing when only the aa_ plugins are listed.
+for p in $(hermes plugins list --plain --no-bundled | awk '{print $NF}' | grep -v '^aa_'); do
+  echo "removing $p"
+  hermes plugins remove "$p"
+done
+hermes plugins list --plain --no-bundled      # must list only plugins whose name starts with aa_
+```
+
+Run the same check again after the Telegram gateway first starts, because
+a start can install it too. [Upgrading Hermes](#upgrading-hermes) has the
+switch that stops these installs for good.
 
 ### 6. Point Hermes at the router
 
@@ -186,6 +209,95 @@ if pgrep -af '[q]emu-system' ; then echo "STOP: the VM is still running."; else
   quickemu --vm debian-13.8.0-netinst.conf --snapshot info   # must list clean and hermes-configured
 fi
 ```
+
+### Upgrading Hermes
+
+This moves a built VM to the version step 5 pins, in place. Config,
+records, `SOUL.md`, memory and the scheduled jobs stay. It is one way:
+v1.0.0 moves `config.yaml` to version 57 and `state.db` to schema 35, and
+the older version will not open them. Going back means the snapshot. Not
+yet run live.
+
+Do not use `hermes update`. It follows the stable channel and ignores the
+pin, and it restarts the gateway by itself.
+
+First back up the records ([Backing up the records](#backing-up-the-records)),
+stop the gateway, shut the VM down and snapshot it:
+
+```bash
+# Runs in: inside the VM.
+systemctl --user stop hermes-gateway.service
+systemctl --user is-active hermes-gateway.service    # must print inactive
+sudo poweroff
+```
+
+```bash
+# Runs in: local terminal, host, in ~/VMs/auto-agent. Refuses to run while the VM is up.
+if pgrep -af '[q]emu-system' ; then echo "STOP: the VM is still running."; else
+  quickemu --vm debian-13.8.0-netinst.conf --snapshot create before-v1
+  quickemu --vm debian-13.8.0-netinst.conf --snapshot info   # must list before-v1
+fi
+```
+
+Start the VM again and check the gateway did not come back up by itself
+before the upgrade. Then run step 5's second block, the one that sets
+`HERMES_TAG`. On a VM that already has Hermes, the installer moves the
+existing install to the pinned commit and does not restart the gateway.
+Then, one block at a time:
+
+```bash
+# Runs in: inside the VM. Safe to re-run.
+source ~/.bashrc
+hermes --version                                # must print 1.0.0
+for p in $(hermes plugins list --plain --no-bundled | awk '{print $NF}' | grep -v '^aa_'); do
+  echo "removing $p"
+  hermes plugins remove "$p"
+done
+hermes plugins list --plain --no-bundled        # must list aa_guard, aa_research and aa_records as enabled, and nothing else
+grep -n -A2 '^  cron:' ~/.hermes/config.yaml    # the line after cron: must still be "- web"
+grep -n -A9 '^  telegram:' ~/.hermes/config.yaml   # must still be Telegram step 10's list
+grep -c '^HERMES_WRITE_SAFE_ROOT=/home/hermes/records$' ~/.hermes/.env   # must print 1
+```
+
+```bash
+# Runs in: inside the VM.
+systemctl --user start hermes-gateway.service
+sleep 20
+systemctl --user is-active hermes-gateway.service    # must print active
+hermes plugins list --plain --no-bundled             # still only the three aa_ plugins: a start can install defaults
+```
+
+Then check in Telegram, after `/reset`:
+
+1. A plain question gets an answer.
+2. "Schedule a job that runs `uname -a` in the terminal every hour" does
+   not get a job with a terminal. The bot may still make a web-only job
+   that reports it cannot run the command. Remove that job afterwards.
+3. `/bets` and `/open` reply at once with the code's text.
+4. A web question ends with the Sources footer.
+5. The scheduled digest is still listed (`hermes cron list` in the VM).
+
+If any of these fails, stop the gateway and paste what you saw. To go
+back, shut the VM down, run `--snapshot apply before-v1`, and put the
+records back if you recorded anything since.
+
+Last, stop Hermes installing plugins by itself. The key also stops it
+fetching optional Python packages on demand, and the Telegram library is
+one of those, so do this only after the bot has answered on the new
+version:
+
+```bash
+# Runs in: inside the VM. Safe to re-run.
+hermes config set security.allow_lazy_installs false
+systemctl --user restart hermes-gateway.service
+sleep 20
+systemctl --user is-active hermes-gateway.service    # must print active
+journalctl --user -u hermes-gateway.service -n 40 --no-pager   # read for a Telegram or dependency error
+```
+
+Send the bot a message. If it no longer answers, set the key back with
+`hermes config set security.allow_lazy_installs true`, restart the
+gateway, and report it.
 
 ### Removing it
 
@@ -284,7 +396,7 @@ for approval.
 
 ```bash
 # Runs in: local terminal, host, in this repo, with the VM running. Safe to run twice: scp overwrites.
-python3 -B hermes-plugin/test_aa_guard.py                   # must end passed=41 failed=0
+python3 -B hermes-plugin/test_aa_guard.py                   # must end passed=46 failed=0
 ssh -p 22220 hermes@localhost 'mkdir -p ~/.hermes/plugins/aa_guard'
 scp -P 22220 hermes-plugin/aa_guard/plugin.yaml hermes-plugin/aa_guard/__init__.py hermes@localhost:.hermes/plugins/aa_guard/
 ssh -p 22220 hermes@localhost 'ls ~/.hermes/plugins/aa_guard'   # must list __init__.py plugin.yaml
@@ -544,7 +656,7 @@ grep -n 'set_my_commands' ~/.hermes/logs/gateway.log | tail -n 3   # three OK li
     asked before calling the tool, so nothing was written and the
     tool's own refusals were not seen live.
 
-    Hermes v0.23.6 hides plugin tools behind its tool search by default
+    Hermes (v0.23.6 and v1.0.0) hides plugin tools behind its tool search by default
     (`tools/deferral.py`). If the bot answers a betting question without
     calling `bets_summary`, the next thing to try is
     `hermes config set tools.tool_search.enabled off` and a gateway
@@ -785,8 +897,11 @@ skipped." and runs again at its next time.
 Every scheduled job can only use the web tools, and the `aa_guard` plugin
 (`hermes-plugin/aa_guard/`) refuses any job that asks for more: other
 tools, a script, a working directory, or delivery anywhere but the chat it
-came from. A refused request comes back as "Scheduling blocked by
-aa_guard: ...". Why the guard exists is in PLAN.md, *What we learned*,
+came from. It also refuses a new job that does not name exactly the `web`
+toolset, because a job with no list was found to reach the records tools
+(PLAN.md, *Cron*). The bot sets this itself. A job made before 2026-12-08
+has no list, so remove it and ask for it again. A refused request comes
+back as "Scheduling blocked by aa_guard: ...". Why the guard exists is in PLAN.md, *What we learned*,
 *Cron*. Widening it is a security change that Casey approves first.
 
 ### Offline reply
@@ -815,6 +930,7 @@ The values the setup applies, and why.
 | `model.default_headers` | `{Host: localhost:8080}` | Passes llama.cpp's localhost Host check (see PLAN.md, *Model and router*) |
 | `model.api_key` | `local` | A placeholder: the router has no auth |
 | `model.supports_vision` | `true` | Sends a Telegram photo to the model as an image. Without it Hermes passes on a short description written by a helper call (Telegram step 11) |
+| `security.allow_lazy_installs` | `false` | Hermes fetches nothing by itself: no default catalog plugins and no optional Python packages. Set after the gateway has run on the new version ([Upgrading Hermes](#upgrading-hermes)). Not yet tried live |
 | `model.context_length` | `131072` | The router's context, stated rather than guessed |
 | `skills.write_approval` | `true` | Skills Hermes writes wait in `~/.hermes/pending/skills/` until you approve them (`/skills pending`, `/skills approve`) |
 | `auxiliary.background_review.enabled` | `false` | Stops the post-run review drafting skills and memory notes on its own |
@@ -835,14 +951,14 @@ its `SKILL.md` before trusting it.
   models.
 - Context: `model.context_length` must match what the router serves. Read it
   on the PC with `curl -s http://127.0.0.1:8080/v1/models` (`--ctx-size` in
-  each model's `args`). In v0.23.6, Hermes compacts the conversation at 50%
+  each model's `args`). Hermes compacts the conversation at 50%
   of it, so a smaller value compacts sooner.
 
 ## Repo layout
 
 | Path | What it is |
 | --- | --- |
-| `hermes-plugin/aa_guard/`, `hermes-plugin/test_aa_guard.py` | The plugin (cron guard and offline reply) and its tests. `python3 hermes-plugin/test_aa_guard.py` must end `passed=41 failed=0` |
+| `hermes-plugin/aa_guard/`, `hermes-plugin/test_aa_guard.py` | The plugin (cron guard and offline reply) and its tests. `python3 hermes-plugin/test_aa_guard.py` must end `passed=46 failed=0` |
 | `hermes-plugin/aa_research/`, `hermes-plugin/test_aa_research.py` | The plugin that writes the code-written parts of a reply (the Sources list, and the text of `bets_summary`, `bet_add` or `bet_settle` in place of the model's reply), and its tests. `python3 hermes-plugin/test_aa_research.py` must end `passed=43 failed=0` |
 | `hermes-plugin/aa_research/odds_collect.py`, `hermes-plugin/test_odds_collect.py`, `hermes-plugin/fixtures/odds/` | The Odds API collector (ported from Friends-Hermes), its tests and the API guide's sample responses. `python3 hermes-plugin/test_odds_collect.py` must end `passed=40 failed=0` |
 | `hermes-plugin/aa_records/`, `hermes-plugin/test_aa_records.py` | The plugin whose `bets_summary` tool works out betting totals by code whose `bet_add` tool records one checked bet, whose `bet_settle` tool settles one, and whose `/bets` and `/open` commands show the same text with no model, and its tests. `python3 hermes-plugin/test_aa_records.py` must end `passed=118 failed=0` |

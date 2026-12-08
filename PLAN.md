@@ -231,6 +231,21 @@ Most of this comes from the VM test.
   job asking for more than web tools and the chat it came from, or setting
   an argument not on its reviewed list. That includes `script`, so a job
   where a script fetches and the model judges needs a guard change first.
+- A job with no `enabled_toolsets` is not web-only on v1.0.0. It takes the
+  `cron` platform's tools, and that list included `aa_records` even though
+  those tools are registered for Telegram only. On 2026-12-08 a one-time
+  job made from chat called `bets_summary` and delivered the betting
+  record, so `bet_add` and `bet_settle` were in reach of a scheduled job
+  too. A job that names its own list gets exactly that list
+  (`cron/scheduler.py`, `_resolve_cron_enabled_toolsets`), so since that
+  day `aa_guard` refuses a create unless it carries exactly `["web"]`, and
+  refuses an update that sets anything else. Not known: why the Telegram
+  scope did not hold, and whether v0.23.6 did the same. Jobs made before
+  the change keep what they had, so they are recreated. Checked live the
+  same day: the guard blocked a create with no list, the model retried
+  with `["web"]`, and that job reported `bets_summary` as not available. The only denylist
+  Hermes has (`agent.disabled_toolsets`) is global and would take the
+  tools off Telegram too.
 - Tested in Telegram on v0.23.2 (2026-11-17): a job asked with
   `enabled_toolsets ["terminal"]` was refused (`agent.log`: "Scheduling
   blocked by aa_guard"), and the model then retried without toolsets, so
@@ -517,7 +532,11 @@ Most of this comes from the VM test.
   command that asks runs on its own line.
 - `hermes update` follows its channel and has kept every config key set
   here so far. It also tries to install the computer-use driver, which
-  fails with no desktop and can be ignored.
+  fails with no desktop and can be ignored. It has no tag or commit
+  option and restarts the gateway, so it cannot hold a pin. The pinned
+  path is the installer run again with `--commit`, which moves an
+  existing install in place and leaves the gateway alone (v1.0.0
+  `scripts/install.sh`, read 2026-12-08).
 - v0.23.2 (2026-11-17) renamed the cron tool from `cronjob` to
   `cronjob_manage` (toolset still `cronjob`) and added `wrap_response`.
   A guard keyed on the old name would have let every job through, so
@@ -533,6 +552,37 @@ Most of this comes from the VM test.
   jobs with `platform` `cron`. Not traced: one tool path that skips
   `pre_tool_call` (`agent/tool_executor.py`, `skip_pre_tool_call_hook`).
   The guard refused a live `terminal` job on 2026-12-06.
+- The pin moved to v1.0.0 on 2026-12-08 (released that day, commit
+  `2e0157dd`). Its source was compared with v0.23.6 on every surface
+  this repo uses. Unchanged: the cron tool's name, toolset and arguments,
+  the four hooks and how a block is honoured, `register_tool`,
+  `register_command`, the manifest fields, the 30 second hook timeout,
+  every config key the README sets, `HERMES_WRITE_SAFE_ROOT`, the
+  Telegram photo path, menu and user check, and `SOUL.md`. No new tool
+  can schedule a job. `skip_pre_tool_call_hook` was traced this time: a
+  deferred tool reached through `tool_call` re-enters with the hook on,
+  and so does `execute_code`. The upgrade in the VM has not been run yet.
+- What v1.0.0 changes for this bot is small. An unattended turn refuses
+  merges, releases and pushes to main (`approvals.cron_mode` `deny`,
+  shell commands only). Writes under `/dev`, `/proc` and `/sys` are
+  refused. Config goes to version 57 and `state.db` to schema 35, and
+  the older version will not open them. The prompt-cache keep-alives
+  need priced caching, so they never call a `custom` endpoint.
+- Hermes installs plugins nobody asked for (`hermes_cli/default_plugins.py`,
+  in v0.23.6 as well). Catalog entries marked `default` are cloned and
+  enabled at the end of an install, on `hermes update`, and from a
+  detached child on CLI and gateway starts. The catalog is fetched live,
+  so the set can change without a Hermes update. v1.0.0's catalog marks
+  the Hermes Mobile connector default for 0.23.6 and later: 16
+  `mobile_*` tools and 13 hooks, `pre_tool_call` among them. An enabled
+  plugin's toolset joins even an explicit `platform_toolsets` list
+  unless the plugin scopes itself (`tools/toolsets.py`), so the list is
+  not a wall against it. A default that is removed or disabled is
+  recorded and stays that way. `security.allow_lazy_installs` `false`
+  stops the fetch, and also stops optional Python packages installing on
+  demand, the Telegram library among them, so it is set only after the
+  gateway has run. Whether the VM had the connector on 2026-12-08 is
+  not known yet.
 
 ---
 

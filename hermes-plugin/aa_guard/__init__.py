@@ -27,7 +27,12 @@ SAFE = frozenset({
     "context_from", "continuity", "timezone", "attach_to_session", "paused", "paused_reason",
     "pinned", "reason", "include_disabled", "grace_minutes", "wrap_response",
 })
-ALLOWED_TOOLSETS = (None, [], ["web"])
+# A job with no toolset list takes the cron platform's tools, and on Hermes v1.0.0 that included
+# aa_records (a probe job read the betting record, 2026-12-08). A job with its own list gets exactly
+# that list (cron/scheduler.py, _resolve_cron_enabled_toolsets), so a create must carry this one.
+WEB_ONLY = ["web"]
+# Actions that change or read an existing job. Anything else is held to the create rule.
+NOT_CREATE = frozenset({"update", "list", "remove", "pause", "resume", "run", "get", "status", "history"})
 DELIVERY_KEYS = ("deliver", "failure_deliver")
 ALLOWED_DELIVERY = (None, "", "origin", "local")
 # Run or read local files. Allowed only when falsy (the model often sends defaults).
@@ -47,8 +52,9 @@ def guard_cronjob(tool_name="", args=None, **kwargs):
     if not isinstance(args, dict):
         return _block("the arguments were not an object.")
     toolsets = args.get("enabled_toolsets")
-    if toolsets not in ALLOWED_TOOLSETS or (toolsets is not None and not isinstance(toolsets, list)):
-        return _block("scheduled jobs may only use the web tools. Leave enabled_toolsets unset.")
+    keeps_its_list = toolsets is None and args.get("action") in NOT_CREATE
+    if toolsets != WEB_ONLY and not keeps_its_list:
+        return _block('scheduled jobs may only use the web tools. Set enabled_toolsets to exactly ["web"].')
     for key in DELIVERY_KEYS:
         if args.get(key) not in ALLOWED_DELIVERY:
             return _block(f"{key} must be left unset, so results come back to this chat.")

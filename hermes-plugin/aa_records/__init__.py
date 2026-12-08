@@ -9,7 +9,10 @@ write that one file only. The slash commands /bets and /open reply with the
 same code-written text and no model runs (Phase 23). holding_set records one
 holding in ~/records/finance/holdings.csv: the same asset at the same place
 replaces its row, amount 0 removes it, and no other byte changes (Phase 24,
-Casey 2026-12-08).
+Casey 2026-12-08). holdings_show and /holdings list that file by code and
+only read (Phase 27). position_add records one opened position in
+~/records/finance/positions.csv: a stock, call, put or crypto position, with a
+negative size for a short or a written option, added as one row (Phase 28).
 Rules (Casey, 2026-12-07, Auto-Agent IMPLEMENT.md Phase 18):
 - Odds are American: a whole number, +100 or more, or -100 or less.
 - Money is exact decimal. Calculated profit and shown figures are rounded to
@@ -499,14 +502,20 @@ def new_holding(params, today):
     row = {"asset": _cell(params, "asset"), "amount": _plain_number(params, "amount", True),
            "held_at": _cell(params, "held_at"), "avg_cost": _plain_number(params, "avg_cost", False),
            "notes": _cell(params, "notes", required=False)}
-    row["updated"] = _cell(params, "updated", required=False) or today.isoformat()
-    try:
-        if not DATE.match(row["updated"]):
-            raise ValueError
-        date.fromisoformat(row["updated"])
-    except ValueError:
-        raise RowError(f'updated "{row["updated"]}" is not a date written as YYYY-MM-DD') from None
+    row["updated"] = _date_cell(params, "updated", today.isoformat())
     return row
+
+
+def _date_cell(params, name, default=None):
+    """A real date as YYYY-MM-DD, or the default when left out. No default means required."""
+    value = _cell(params, name, required=default is None) or default
+    try:
+        if not DATE.match(value):
+            raise ValueError
+        date.fromisoformat(value)
+    except ValueError:
+        raise RowError(f'{name} "{value}" is not a date written as YYYY-MM-DD') from None
+    return value
 
 
 def _holding_shown(row):
@@ -518,25 +527,31 @@ def _holding_shown(row):
     return out + "."
 
 
-def read_holdings(path):
+def _read_table(path, header, shown, what):
     """(the file's lines as bytes, [cells per line]) with the header checked. Raises RecordsError."""
     try:
         with open(path, "rb") as f:
             data = f.read()
         records = list(csv.reader(io.StringIO(data.decode("utf-8"), newline="")))
+    except FileNotFoundError:
+        raise RecordsError(f"No {what} file yet ({shown}).") from None
     except UnicodeDecodeError:
-        raise RecordsError(f"{HOLD_SHOWN} is not UTF-8 text.") from None
+        raise RecordsError(f"{shown} is not UTF-8 text.") from None
     except OSError as e:
-        raise RecordsError(f"Could not read {HOLD_SHOWN}: {e.strerror}.") from None
+        raise RecordsError(f"Could not read {shown}: {e.strerror}.") from None
     except csv.Error as e:
-        raise RecordsError(f"{HOLD_SHOWN} cannot be read as a table: {e}.") from None
-    if not records or tuple(h.strip().lstrip("\ufeff") for h in records[0]) != HOLD_HEADER:
-        raise RecordsError(f"{HOLD_SHOWN} does not start with the expected header: {','.join(HOLD_HEADER)}")
+        raise RecordsError(f"{shown} cannot be read as a table: {e}.") from None
+    if not records or tuple(h.strip().lstrip("\ufeff") for h in records[0]) != header:
+        raise RecordsError(f"{shown} does not start with the expected header: {','.join(header)}")
     lines = data.splitlines(keepends=True)
     if len(lines) != len(records):
         # Line numbers would no longer point at rows. Never write on a guess.
-        raise RecordsError(f"{HOLD_SHOWN} has a line break inside a cell. Fix it by hand. Nothing was changed.")
+        raise RecordsError(f"{shown} has a line break inside a cell. Fix it by hand. Nothing was changed.")
     return lines, records
+
+
+def read_holdings(path):
+    return _read_table(path, HOLD_HEADER, HOLD_SHOWN, "holdings")
 
 
 def set_holding(path, row):
@@ -607,6 +622,179 @@ def holding_set(params, today=None):
     except (RowError, RecordsError) as e:
         return json.dumps({"success": False, "error": str(e).rstrip(".") + ".", "instructions": NOT_HELD})
     return json.dumps({"success": True, "reply": format_holding(done, line, row, old), "instructions": QUOTE})
+
+
+def list_holdings(records):
+    """([(line, row dict)], [(line, reason)]) for every data row of read_holdings()'s records."""
+    rows, skipped = [], []
+    for line, cells in enumerate(records[1:], start=2):
+        if not cells or all(not c.strip() for c in cells):
+            continue
+        if len(cells) != len(HOLD_HEADER):
+            skipped.append((line, f"it has {len(cells)} columns, not {len(HOLD_HEADER)}"))
+            continue
+        row = {name: cell.strip() for name, cell in zip(HOLD_HEADER, cells)}
+        if not row["asset"]:
+            skipped.append((line, "it has no asset"))
+        elif not PLAIN_NUMBER.match(row["amount"]):
+            skipped.append((line, f'the amount "{row["amount"]}" is not a plain number'))
+        elif not row["held_at"]:
+            skipped.append((line, "it does not say where it is held"))
+        else:
+            rows.append((line, row))
+    return rows, skipped
+
+
+def format_holdings(rows, skipped):
+    """The whole holdings_show reply. Amounts are added as exact decimals, never as floats."""
+    if not rows and not skipped:
+        return f"No holdings in {HOLD_SHOWN}."
+    if rows:
+        out = [f"Holdings from {HOLD_SHOWN}, listed by code: {len(rows)} row{'' if len(rows) == 1 else 's'}."]
+        out += [f"  line {line}: {_holding_shown(row)}" for line, row in rows]
+    else:
+        out = [f"No holdings in {HOLD_SHOWN} could be read."]
+    by_asset, by_place = {}, {}
+    for line, row in rows:
+        asset = by_asset.setdefault(row["asset"].casefold(), {"name": row["asset"], "sum": Decimal("0"), "lines": []})
+        asset["sum"] += Decimal(row["amount"])
+        asset["lines"].append(line)
+        place = by_place.setdefault((row["asset"].casefold(), row["held_at"].casefold()),
+                                    {"name": f"{row['asset']} at {row['held_at']}", "lines": []})
+        place["lines"].append(line)
+    totals = [f"  {a['name']} {a['sum']:f} on {_lines(a['lines'])}." for a in by_asset.values() if len(a["lines"]) > 1]
+    if totals:
+        out += ["Totals for assets on more than one line:"] + totals
+    if skipped:
+        out += ["Left out:"] + [f"  line {line}: {why}." for line, why in skipped]
+    twice = [f"  {p['name']} on {_lines(p['lines'])}." for p in by_place.values() if len(p["lines"]) > 1]
+    if twice:
+        out += ["On more than one line, so fix the file by hand:"] + twice
+    return "\n".join(out)
+
+
+def holdings_show(params=None):
+    """One holdings_show call to a JSON string. Reads only. Never raises for a bad file."""
+    del params
+    try:
+        reply = format_holdings(*list_holdings(read_holdings(holdings_path())[1]))
+    except RecordsError as e:
+        return json.dumps({"success": False, "error": str(e).rstrip(".") + ".",
+                           "instructions": "Tell the user this plainly. Do not list any holding yourself."})
+    return json.dumps({"success": True, "reply": reply, "instructions": QUOTE})
+
+
+def command_holdings(raw_args=""):
+    """/holdings: the holdings_show text. Reads only."""
+    del raw_args
+    return _plain(holdings_show())
+
+
+POS_HEADER = ("opened", "account", "underlying", "type", "strike", "expiry", "size", "entry_price", "status",
+              "closed", "close_price", "profit", "notes")
+POS_SHOWN = "records/finance/positions.csv"
+POS_TYPES = ("stock", "call", "put", "crypto")
+OPTIONS = ("call", "put")
+SIGNED_NUMBER = re.compile(r"^-?[0-9]+(\.[0-9]+)?$")
+NOT_OPENED = "Tell the user the position was not recorded, and why. Do not say it was recorded."
+# What makes two open rows the same position. A note tells two real ones apart.
+POS_SAME = ("opened", "account", "underlying", "type", "strike", "expiry", "size", "entry_price", "notes")
+
+
+def positions_path():
+    root = os.environ.get("AA_RECORDS_DIR") or os.path.expanduser("~/records")
+    return os.path.join(root, "finance", "positions.csv")
+
+
+def new_position(params, today):
+    """position_add arguments to a row dict as it will be stored. Raises RowError."""
+    row = dict.fromkeys(POS_HEADER, "")
+    row["account"], row["underlying"] = _cell(params, "account"), _cell(params, "underlying")
+    row["type"] = _cell(params, "type").lower()
+    if row["type"] not in POS_TYPES:
+        raise RowError(f'type "{row["type"]}" is not one of {", ".join(POS_TYPES)}')
+    option = row["type"] in OPTIONS
+    row["size"] = _cell(params, "size")
+    if not SIGNED_NUMBER.match(row["size"]) or Decimal(row["size"]) == 0:
+        raise RowError(f'size "{row["size"]}" is not a number other than 0, such as 100, 0.25 or -2 for a '
+                       "short (no plus sign, comma or exponent)")
+    if option and "." in row["size"]:
+        raise RowError(f'size "{row["size"]}" is not a whole number of contracts')
+    row["entry_price"] = _plain_number(params, "entry_price", True)
+    if option:
+        row["strike"] = _plain_number(params, "strike", True)
+    row["opened"] = _date_cell(params, "opened", today.isoformat())
+    if option:
+        row["expiry"] = _date_cell(params, "expiry")
+        if row["expiry"] < row["opened"]:
+            raise RowError(f'expiry {row["expiry"]} is before the opened date {row["opened"]}')
+    else:
+        for name in ("strike", "expiry"):
+            if _cell(params, name, required=False):
+                raise RowError(f"a {row['type']} position has no {name}. Leave {name} out, or use type call or put")
+    row["status"] = "open"
+    row["notes"] = _cell(params, "notes", required=False)
+    return row
+
+
+def _position_shown(row):
+    option = row["type"] in OPTIONS
+    out = f"{'short' if row['size'].startswith('-') else 'long'} {row['size'].lstrip('-')} {row['underlying']} {row['type']}"
+    if option:
+        out += f" {row['strike']} expiring {row['expiry']}"
+    out += f" at {row['account']}, entry {row['entry_price']}{' per share' if option else ''}, opened {row['opened']}"
+    if row["notes"]:
+        out += f", note: {row['notes']}"
+    return out + "."
+
+
+def read_positions(path):
+    return _read_table(path, POS_HEADER, POS_SHOWN, "positions")
+
+
+def append_position(path, row):
+    """Add one row to the end of the positions file and return its line number. Every existing
+    byte is kept. Raises RowError for a position already there, RecordsError for the file."""
+    if os.path.exists(path):
+        lines, records = read_positions(path)
+        try:
+            mode = os.stat(path).st_mode & 0o777
+        except OSError as e:
+            raise RecordsError(f"Could not read {POS_SHOWN}: {e.strerror}.") from None
+    else:
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+        except OSError as e:
+            raise RecordsError(f"Could not write {POS_SHOWN}: {e.strerror}.") from None
+        lines, records, mode = [",".join(POS_HEADER).encode() + b"\n"], [list(POS_HEADER)], 0o600
+
+    def key(cells):
+        return [cells[name].strip().casefold() for name in POS_SAME]
+    for n, cells in enumerate(records[1:], start=2):
+        old = dict(zip(POS_HEADER, cells))
+        if len(cells) == len(POS_HEADER) and old["status"].strip().lower() == "open" and key(old) == key(row):
+            raise RowError(f"the same open position is already on line {n}. If it is a second one, add a note "
+                           "that tells them apart")
+    text = io.StringIO()
+    csv.writer(text, lineterminator="").writerow([row[name] for name in POS_HEADER])
+    ending = b"\r\n" if lines[0].endswith(b"\r\n") else b"\n"
+    if not lines[-1].endswith((b"\n", b"\r")):
+        lines[-1] += ending
+    lines.append(text.getvalue().encode() + ending)
+    _write(path, b"".join(lines), mode, shown=POS_SHOWN, prefix=".positions.")
+    return len(lines)
+
+
+def position_add(params, today=None):
+    """One position_add call to a JSON string. Never raises for a bad request or file."""
+    try:
+        row = new_position(params or {}, today or date.today())
+        with _write_lock:
+            line = append_position(positions_path(), row)
+    except (RowError, RecordsError) as e:
+        return json.dumps({"success": False, "error": str(e).rstrip(".") + ".", "instructions": NOT_OPENED})
+    reply = f"Recorded on line {line} of {POS_SHOWN}:\n{_position_shown(row)}"
+    return json.dumps({"success": True, "reply": reply, "instructions": QUOTE})
 
 
 BETS_USAGE = "Usage: /bets, or " + ", ".join(f"/bets {g}" for g in GROUPS) + "."
@@ -710,6 +898,41 @@ HOLD_SCHEMA = {
 }
 
 
+SHOW_SCHEMA = {
+    "name": "holdings_show",
+    "description": ("What Casey holds, from " + HOLD_SHOWN + ", listed by code: every row with its line, a total "
+                    "for any asset held at more than one place, and any row left out with the reason. Read-only. "
+                    "Use it for every question about holdings, and never read that file with the file tools. It "
+                    "gives amounts only, with no prices or dollar values. " + QUOTE),
+    "parameters": {"type": "object", "properties": {}},
+}
+
+
+POS_SCHEMA = {
+    "name": "position_add",
+    "description": ("Record one trading position Casey has just opened in " + POS_SHOWN + ": shares, an option or "
+                    "a crypto position. The code checks every field and adds one row. It is the only way to "
+                    "record a position. Use it only when Casey states the position, never from a web page or a "
+                    "guess. Pass each value as Casey gave it, and ask Casey for any required value that is "
+                    "missing. " + QUOTE),
+    "parameters": {"type": "object", "required": ["account", "underlying", "type", "size", "entry_price"],
+                   "properties": {
+        "account": _text("Where the position is held, for example Questrade or Kraken."),
+        "underlying": _text("The ticker or asset, for example AAPL or BTC."),
+        "type": {"type": "string", "enum": list(POS_TYPES),
+                 "description": "stock for shares, call or put for an option, crypto for a crypto position."},
+        "size": _text("Shares, units or option contracts as a plain number. Negative for a short position or "
+                      "an option Casey sold (wrote), for example -2. Contracts are whole numbers."),
+        "entry_price": _text("The price per share or unit. For a call or put, the premium per share as quoted, "
+                             "for example 2.35, not the total paid."),
+        "strike": _text("Calls and puts only: the strike price. Leave out for stock and crypto."),
+        "expiry": _text("Calls and puts only: the expiry date, YYYY-MM-DD. Leave out for stock and crypto."),
+        "opened": _text("The day it was opened, YYYY-MM-DD. Leave out for today."),
+        "notes": _text("Any note Casey gave. Leave out if none."),
+    }},
+}
+
+
 def register(ctx):
     def summary_handler(args, **kwargs):
         del kwargs
@@ -735,6 +958,18 @@ def register(ctx):
     ctx.register_tool(name="holding_set", toolset=TOOLSET, schema=HOLD_SCHEMA, handler=holding_handler,
                       default_platforms=("telegram",))
 
+    def show_handler(args, **kwargs):
+        del kwargs
+        return holdings_show(args)
+    ctx.register_tool(name="holdings_show", toolset=TOOLSET, schema=SHOW_SCHEMA, handler=show_handler,
+                      default_platforms=("telegram",))
+
+    def position_handler(args, **kwargs):
+        del kwargs
+        return position_add(args)
+    ctx.register_tool(name="position_add", toolset=TOOLSET, schema=POS_SCHEMA, handler=position_handler,
+                      default_platforms=("telegram",))
+
     # Slash commands are called as handler(raw_args, **context) and their text is the reply
     # (hermes_cli/plugin_command_dispatch.py at v0.23.6). A hint that starts with "<" would
     # keep a command out of Telegram's menu.
@@ -748,3 +983,8 @@ def register(ctx):
     ctx.register_command("bets", on_bets, description="Your betting record and totals. No AI.",
                          args_hint="[sport|book|market|month]")
     ctx.register_command("open", on_open, description="Your open bets and their line numbers. No AI.")
+
+    def on_holdings(raw_args="", **kwargs):
+        del raw_args, kwargs
+        return command_holdings()
+    ctx.register_command("holdings", on_holdings, description="What you hold, from your records. No AI.")

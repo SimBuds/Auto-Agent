@@ -151,10 +151,12 @@ class TestRegister(Base):
     def test_four_tools_in_their_own_toolset_on_telegram(self):
         ctx = FakeCtx()
         self.p.register(ctx)
-        self.assertEqual(list(ctx.tools), ["bets_summary", "bet_add", "bet_settle", "holding_set"])
+        self.assertEqual(list(ctx.tools), ["bets_summary", "bet_add", "bet_settle", "holding_set", "holdings_show",
+                                           "position_add"])
         hold = ctx.tools["holding_set"]["schema"]["parameters"]
         self.assertEqual(sorted(hold["required"]), ["amount", "asset", "held_at"])
         self.assertEqual(sorted(hold["properties"]), ["amount", "asset", "avg_cost", "held_at", "notes", "updated"])
+        self.assertEqual(ctx.tools["holdings_show"]["schema"]["parameters"], {"type": "object", "properties": {}})
         st = ctx.tools["bet_settle"]["schema"]["parameters"]
         self.assertEqual(sorted(st["properties"]), ["line", "profit", "result"])
         self.assertEqual(st["properties"]["result"]["enum"], ["win", "loss", "push", "void", "open"])
@@ -929,14 +931,16 @@ class TestCommands(Base):
         return out
 
     def test_two_commands_that_can_show_in_the_menu(self):
-        self.assertEqual(sorted(self.ctx.commands), ["bets", "open"])
+        self.assertEqual(sorted(self.ctx.commands), ["bets", "holdings", "open"])
+        self.assertEqual(self.ctx.commands["holdings"]["args_hint"], "")
         for name, cmd in self.ctx.commands.items():
             self.assertTrue(cmd["description"].strip(), name)
             self.assertLessEqual(len(cmd["description"]), 60)
             self.assertNotRegex(cmd["description"], "[\u2013\u2014]")  # BotFather refuses dashes
             self.assertFalse(cmd["args_hint"].strip().startswith("<"), name)
         self.assertEqual(self.ctx.commands["open"]["args_hint"], "")
-        self.assertEqual(list(self.ctx.tools), ["bets_summary", "bet_add", "bet_settle", "holding_set"])
+        self.assertEqual(list(self.ctx.tools), ["bets_summary", "bet_add", "bet_settle", "holding_set", "holdings_show",
+                                           "position_add"])
 
     def test_bets_is_the_summary_text(self):
         self.write(bet(), bet(result="loss", sport="NFL"), OPEN)
@@ -1012,10 +1016,7 @@ def hold(**changes):
     return {k: v for k, v in args.items() if v is not None}
 
 
-class TestHolding(Base):
-    """Phase 24 (Casey, 2026-12-08): holding_set records one holding. The same asset at the same place
-    replaces its row, amount 0 removes it, and every other byte of the file is kept."""
-
+class HoldBase(Base):
     def setUp(self):
         super().setUp()
         self.hpath = os.path.join(self.tmp.name, "finance", "holdings.csv")
@@ -1028,6 +1029,11 @@ class TestHolding(Base):
     def got(self):
         with open(self.hpath, "rb") as f:
             return f.read().decode()
+
+
+class TestHolding(HoldBase):
+    """Phase 24 (Casey, 2026-12-08): holding_set records one holding. The same asset at the same place
+    replaces its row, amount 0 removes it, and every other byte of the file is kept."""
 
     def set(self, **changes):
         return json.loads(self.p.holding_set(hold(**changes), today=TODAY))
@@ -1218,6 +1224,345 @@ class TestHolding(Base):
     def test_no_arguments_is_refused_and_does_not_raise(self):
         self.assertFalse(json.loads(self.p.holding_set(None))["success"])
         self.assertFalse(json.loads(self.p.holding_set({}))["success"])
+
+
+HSHOWN = "records/finance/holdings.csv"
+
+
+class TestHoldingsShow(HoldBase):
+    """Phase 27 (Casey, 2026-12-08): holdings_show lists the holdings by code and only reads."""
+
+    def show(self):
+        out = json.loads(self.p.holdings_show({}))
+        self.assertTrue(out["success"], out)
+        self.assertEqual(out["instructions"], self.p.QUOTE)
+        return out["reply"]
+
+    def fails(self, *words):
+        out = json.loads(self.p.holdings_show({}))
+        self.assertFalse(out["success"], out)
+        self.assertNotIn("reply", out)
+        for word in words:
+            self.assertIn(word, out["error"])
+        return out["error"]
+
+    def test_one_row(self):
+        self.put(HOLD_HEADER + "\n2026-12-06,BTC,0.5,Kraken,,\n")
+        self.assertEqual(self.show(), f"Holdings from {HSHOWN}, listed by code: 1 row.\n"
+                                      "  line 2: BTC 0.5 at Kraken, updated 2026-12-06.")
+
+    def test_rows_in_file_order_with_cost_and_note(self):
+        self.put(HOLD_HEADER + "\n2026-12-06,BTC,0.5,Kraken,91000.50,\n\n2026-12-01,ETH,2,Ledger,,cold wallet\n")
+        self.assertEqual(self.show(), f"Holdings from {HSHOWN}, listed by code: 2 rows.\n"
+                                      "  line 2: BTC 0.5 at Kraken, updated 2026-12-06, average cost 91000.50.\n"
+                                      "  line 4: ETH 2 at Ledger, updated 2026-12-01, note: cold wallet.")
+
+    def test_an_asset_on_two_lines_gets_an_exact_total_and_one_line_assets_do_not(self):
+        self.put(HOLD_HEADER + "\n2026-12-06,BTC,0.1,Kraken,,\n2026-12-06,ETH,2,Kraken,,\n"
+                 "2026-12-06, btc ,0.20,Ledger,,\n2026-12-06,BTC,0.0000000000000000001,Phone,,\n")
+        reply = self.show()
+        self.assertTrue(reply.endswith("Totals for assets on more than one line:\n"
+                                       "  BTC 0.3000000000000000001 on lines 2, 4, 5."), reply)
+        self.assertNotIn("ETH 2 on", reply)
+        self.assertIn("4 rows.", reply)
+
+    def test_no_totals_section_when_every_asset_is_on_one_line(self):
+        self.put(HOLD_HEADER + "\n2026-12-06,BTC,0.5,Kraken,,\n2026-12-06,ETH,2,Kraken,,\n")
+        self.assertNotIn("Totals", self.show())
+
+    def test_no_file(self):
+        self.assertEqual(self.fails(), f"No holdings file yet ({HSHOWN}).")
+        self.assertFalse(os.path.exists(os.path.dirname(self.hpath)))
+
+    def test_header_only(self):
+        for text in (HOLD_HEADER, HOLD_HEADER + "\n", HOLD_HEADER + "\n\n ,,\n"):
+            self.put(text)
+            self.assertEqual(self.show(), f"No holdings in {HSHOWN}.")
+
+    def test_a_wrong_header_a_cell_line_break_and_bad_bytes_fail(self):
+        self.put("date,asset,amount\n2026-12-01,BTC,1\n")
+        self.fails("expected header")
+        self.put(HOLD_HEADER + '\n2026-12-01,ETH,2,Kraken,,"two\nlines"\n')
+        self.fails("line break")
+        with open(self.hpath, "wb") as f:
+            f.write(HOLD_HEADER.encode() + b"\n2026-12-01,\xff\xfe,2,Kraken,,\n")
+        self.fails("UTF-8")
+
+    def test_rows_the_code_cannot_read_are_left_out_with_their_reason(self):
+        self.put(HOLD_HEADER + "\n2026-12-06,BTC,0.5,Kraken,,\n2026-12-06,ETH,2\n2026-12-06,,3,Kraken,,\n"
+                 "2026-12-06,SOL,about 10,Ledger,,\n2026-12-06,BTC,-1,Ledger,,\n2026-12-06,ADA,5,,,\n")
+        self.assertEqual(self.show(), f"Holdings from {HSHOWN}, listed by code: 1 row.\n"
+                                      "  line 2: BTC 0.5 at Kraken, updated 2026-12-06.\n"
+                                      "Left out:\n"
+                                      "  line 3: it has 3 columns, not 6.\n"
+                                      "  line 4: it has no asset.\n"
+                                      '  line 5: the amount "about 10" is not a plain number.\n'
+                                      '  line 6: the amount "-1" is not a plain number.\n'
+                                      "  line 7: it does not say where it is held.")
+
+    def test_only_unreadable_rows(self):
+        self.put(HOLD_HEADER + "\n2026-12-06,ETH,2\n")
+        self.assertEqual(self.show(), f"No holdings in {HSHOWN} could be read.\nLeft out:\n"
+                                      "  line 2: it has 3 columns, not 6.")
+
+    def test_the_same_asset_and_place_twice_is_flagged(self):
+        self.put(HOLD_HEADER + "\n2026-12-06,BTC,0.5,Kraken,,\n2026-12-06,ETH,2,Kraken,,\n2026-12-07,btc,1,KRAKEN,,\n")
+        reply = self.show()
+        self.assertIn("  BTC 1.5 on lines 2, 4.", reply)
+        self.assertTrue(reply.endswith("On more than one line, so fix the file by hand:\n"
+                                       "  BTC at Kraken on lines 2, 4."), reply)
+
+    def test_a_read_changes_nothing(self):
+        self.put(HOLD_HEADER + "\n2026-12-06,BTC,0.5,Kraken,,")
+        before, mtime = self.got(), os.path.getmtime(self.hpath)
+        self.show()
+        self.p.command_holdings("")
+        self.assertEqual(self.got(), before)
+        self.assertEqual(os.path.getmtime(self.hpath), mtime)
+        self.assertEqual(os.listdir(os.path.dirname(self.hpath)), ["holdings.csv"])
+
+    def test_arguments_are_ignored_and_none_is_fine(self):
+        self.put(HOLD_HEADER + "\n2026-12-06,BTC,0.5,Kraken,,\n")
+        for args in (None, {}, {"asset": "ETH"}):
+            self.assertIn("line 2: BTC 0.5", json.loads(self.p.holdings_show(args))["reply"])
+
+    def test_the_command_is_the_tool_text_and_ignores_extra_words(self):
+        ctx = FakeCtx()
+        self.p.register(ctx)
+        run = ctx.commands["holdings"]["handler"]
+        self.put(HOLD_HEADER + "\n2026-12-06,BTC,0.5,Kraken,,\n2026-12-06,BTC,1,Ledger,,\n")
+        self.assertEqual(run("", platform="telegram", session_id="s"), self.show())
+        self.assertEqual(run("btc please"), self.show())
+        self.assertEqual(run(), self.show())
+        self.assertEqual(run(None), self.show())
+
+    def test_the_command_gives_one_plain_sentence_on_a_failure(self):
+        ctx = FakeCtx()
+        self.p.register(ctx)
+        self.assertEqual(ctx.commands["holdings"]["handler"](""), f"No holdings file yet ({HSHOWN}).")
+        self.put("a,b\n")
+        out = ctx.commands["holdings"]["handler"]("")
+        self.assertIn("header", out)
+        self.assertNotIn("{", out)
+        self.assertNotIn("\n", out)
+
+    def test_the_tool_handler_takes_any_context(self):
+        ctx = FakeCtx()
+        self.p.register(ctx)
+        self.put(HOLD_HEADER + "\n2026-12-06,BTC,0.5,Kraken,,\n")
+        out = ctx.tools["holdings_show"]["handler"]({}, task_id="t", session_id="s")
+        self.assertIn("line 2: BTC 0.5", json.loads(out)["reply"])
+
+
+POS_HEADER = "opened,account,underlying,type,strike,expiry,size,entry_price,status,closed,close_price,profit,notes"
+PSHOWN = "records/finance/positions.csv"
+STOCK = "2026-12-05,Questrade,AAPL,stock,,,100,187.50,open,,,,\n"
+
+
+def pos(**changes):
+    args = {"account": "Questrade", "underlying": "AAPL", "type": "stock", "size": "100",
+            "entry_price": "187.50", "opened": "2026-12-05"}
+    args.update(changes)
+    return {k: v for k, v in args.items() if v is not None}
+
+
+def call_option(**changes):
+    return pos(**{"type": "call", "size": "2", "entry_price": "2.35", "strike": "200", "expiry": "2027-01-15",
+                  **changes})
+
+
+class TestPositionAdd(Base):
+    """Phase 28 (Casey, 2026-12-08): position_add records one opened position. Types are stock, call,
+    put and crypto, a negative size is short or written, and every earlier byte of the file is kept."""
+
+    def setUp(self):
+        super().setUp()
+        self.ppath = os.path.join(self.tmp.name, "finance", "positions.csv")
+
+    def put(self, text, newline="\n"):
+        os.makedirs(os.path.dirname(self.ppath), exist_ok=True)
+        with open(self.ppath, "w", newline="") as f:
+            f.write(text.replace("\n", newline))
+
+    def got(self):
+        with open(self.ppath, "rb") as f:
+            return f.read().decode("utf-8", "backslashreplace")
+
+    def add(self, args):
+        return json.loads(self.p.position_add(args, today=TODAY))
+
+    def ok(self, args=None):
+        out = self.add(pos() if args is None else args)
+        self.assertTrue(out["success"], out)
+        self.assertEqual(out["instructions"], self.p.QUOTE)
+        return out["reply"]
+
+    def refused(self, args, *words):
+        before = self.got() if os.path.exists(self.ppath) else None
+        out = self.add(args)
+        self.assertFalse(out["success"], out)
+        self.assertNotIn("reply", out)
+        self.assertIn("not", out["instructions"])
+        for word in words:
+            self.assertIn(word, out["error"])
+        self.assertEqual(self.got() if os.path.exists(self.ppath) else None, before)
+        return out["error"]
+
+    def test_first_position_creates_the_file_with_the_header_at_mode_600(self):
+        reply = self.ok()
+        self.assertEqual(self.got(), POS_HEADER + "\n" + STOCK)
+        self.assertEqual(os.stat(self.ppath).st_mode & 0o777, 0o600)
+        self.assertEqual(reply, f"Recorded on line 2 of {PSHOWN}:\n"
+                                "long 100 AAPL stock at Questrade, entry 187.50, opened 2026-12-05.")
+        self.assertEqual(os.listdir(os.path.dirname(self.ppath)), ["positions.csv"])
+
+    def test_a_negative_size_is_a_short(self):
+        reply = self.ok(pos(size="-50"))
+        self.assertIn(",stock,,,-50,187.50,open,,,,\n", self.got())
+        self.assertIn("short 50 AAPL stock", reply)
+
+    def test_crypto_takes_a_decimal_size(self):
+        reply = self.ok(pos(account="Kraken", underlying="BTC", type="crypto", size="0.25", entry_price="46000"))
+        self.assertIn("2026-12-05,Kraken,BTC,crypto,,,0.25,46000,open,,,,\n", self.got())
+        self.assertIn("long 0.25 BTC crypto at Kraken", reply)
+
+    def test_a_call_and_a_put_carry_strike_and_expiry(self):
+        reply = self.ok(call_option())
+        self.assertEqual(reply, f"Recorded on line 2 of {PSHOWN}:\nlong 2 AAPL call 200 expiring 2027-01-15 at "
+                                "Questrade, entry 2.35 per share, opened 2026-12-05.")
+        reply = self.ok(call_option(type="put", strike="180.5"))
+        self.assertIn("Recorded on line 3", reply)
+        self.assertEqual(self.got(), POS_HEADER + "\n2026-12-05,Questrade,AAPL,call,200,2027-01-15,2,2.35,open,,,,\n"
+                                     "2026-12-05,Questrade,AAPL,put,180.5,2027-01-15,2,2.35,open,,,,\n")
+
+    def test_a_written_option_has_negative_contracts(self):
+        reply = self.ok(call_option(size="-1"))
+        self.assertIn(",-1,2.35,open", self.got())
+        self.assertIn("short 1 AAPL call 200", reply)
+
+    def test_type_is_stored_in_lower_case_and_values_are_trimmed(self):
+        self.ok(pos(type=" Stock ", account=" Questrade ", underlying=" AAPL "))
+        self.assertEqual(self.got(), POS_HEADER + "\n" + STOCK)
+
+    def test_numbers_may_arrive_as_numbers(self):
+        self.ok(pos(size=100, entry_price=187.5))
+        self.assertIn(",100,187.5,open", self.got())
+
+    def test_opened_defaults_to_today_and_a_note_is_kept(self):
+        reply = self.ok(pos(opened=None, notes="margin, 2x"))
+        self.assertIn(TODAY.isoformat() + ",Questrade,AAPL,stock,,,100,187.50,open,,,,\"margin, 2x\"\n", self.got())
+        self.assertTrue(reply.endswith(", note: margin, 2x."))
+
+    def test_each_required_value_missing_is_refused(self):
+        for name in ("account", "underlying", "type", "size", "entry_price"):
+            self.refused(pos(**{name: None}), name, "missing")
+            self.refused(pos(**{name: "  "}), name, "missing")
+        self.assertFalse(os.path.exists(self.ppath))
+
+    def test_a_type_off_the_list_is_refused(self):
+        for bad in ("option", "calls", "etf", "long"):
+            self.refused(pos(type=bad), "type", "stock, call, put, crypto")
+
+    def test_a_bad_size_is_refused(self):
+        for bad in ("0", "0.0", "-0", "1,000", "+5", "ten", "1e3", "5-"):
+            self.refused(pos(size=bad), "size")
+        self.refused(call_option(size="1.5"), "whole number", "contracts")
+
+    def test_a_bad_entry_price_is_refused(self):
+        for bad in ("-2", "$5", "1,200", "abc"):
+            self.refused(pos(entry_price=bad), "entry_price")
+
+    def test_an_option_needs_a_strike_and_a_real_expiry(self):
+        self.refused(call_option(strike=None), "strike", "missing")
+        self.refused(call_option(expiry=None), "expiry", "missing")
+        self.refused(call_option(strike="-200"), "strike")
+        for bad in ("Jan 15", "2027-02-30", "2027-1-5"):
+            self.refused(call_option(expiry=bad), "expiry", "YYYY-MM-DD")
+        self.refused(call_option(expiry="2026-12-04"), "expiry", "before")
+        self.ok(call_option(expiry="2026-12-05"))
+
+    def test_a_stock_or_crypto_refuses_a_strike_or_an_expiry(self):
+        for kind in ("stock", "crypto"):
+            self.refused(pos(type=kind, strike="200"), "strike", kind)
+            self.refused(pos(type=kind, expiry="2027-01-15"), "expiry", kind)
+
+    def test_a_bad_opened_date_or_a_line_break_is_refused(self):
+        self.refused(pos(opened="yesterday"), "opened", "YYYY-MM-DD")
+        self.refused(pos(opened="2026-13-01"), "opened")
+        self.refused(pos(notes="a\nb"), "notes", "line break")
+        self.refused(pos(account=["Questrade"]), "account")
+
+    def test_the_same_position_twice_is_refused_unless_a_note_tells_them_apart(self):
+        self.ok()
+        self.refused(pos(account="questrade", underlying="aapl"), "line 2", "note")
+        self.ok(pos(notes="second lot"))
+        self.ok(pos(size="-100"))
+        self.assertEqual(self.got().count("\n"), 4)
+
+    def test_a_closed_twin_does_not_block_a_new_position(self):
+        self.put(POS_HEADER + "\n2026-12-05,Questrade,AAPL,stock,,,100,187.50,closed,2026-12-06,190,250.00,\n")
+        self.assertIn("line 3", self.ok())
+
+    def test_header_only_and_no_final_newline(self):
+        self.put(POS_HEADER + "\n")
+        self.assertIn("line 2", self.ok())
+        self.put(POS_HEADER + "\n" + STOCK.rstrip("\n"))
+        self.assertIn("line 3", self.ok(pos(underlying="MSFT")))
+        self.assertEqual(self.got(), POS_HEADER + "\n" + STOCK + STOCK.replace("AAPL", "MSFT"))
+
+    def test_every_earlier_byte_is_kept(self):
+        odd = POS_HEADER + "\n 2026-01-01 , Old ,X,stock,,,1,1,open,,,,\"a, b\"\nshort,row\n"
+        self.put(odd, newline="\r\n")
+        self.ok()
+        want = odd.replace("\n", "\r\n") + STOCK.replace("\n", "\r\n")
+        self.assertEqual(self.got(), want)
+
+    def test_the_file_mode_is_kept(self):
+        self.put(POS_HEADER + "\n")
+        os.chmod(self.ppath, 0o640)
+        self.ok()
+        self.assertEqual(os.stat(self.ppath).st_mode & 0o777, 0o640)
+
+    def test_a_file_that_cannot_be_trusted_is_refused(self):
+        self.put("a,b,c\n")
+        self.refused(pos(), "header", PSHOWN)
+        self.put(POS_HEADER + "\n2026-12-05,Q,AAPL,stock,,,1,1,open,,,,\"a\nb\"\n")
+        self.refused(pos(), "line break inside a cell")
+        with open(self.ppath, "wb") as f:
+            f.write(b"\xff\xfe\n")
+        self.refused(pos(), "UTF-8")
+
+    def test_a_write_failure_leaves_the_old_file_and_no_temp_file(self):
+        self.put(POS_HEADER + "\n")
+        real = os.replace
+
+        def broken(*a, **k):
+            raise OSError(28, "No space left on device")
+        self.p.os.replace = broken
+        try:
+            self.refused(pos(), "Could not write", PSHOWN)
+        finally:
+            self.p.os.replace = real
+        self.assertEqual(os.listdir(os.path.dirname(self.ppath)), ["positions.csv"])
+
+    def test_the_bets_and_holdings_files_are_untouched(self):
+        self.write(bet())
+        self.ok()
+        self.assertEqual(sorted(os.listdir(self.tmp.name)), ["finance", "sports-betting"])
+        self.assertEqual(os.listdir(os.path.join(self.tmp.name, "finance")), ["positions.csv"])
+
+    def test_the_tool_is_registered_on_telegram_only_and_takes_any_context(self):
+        ctx = FakeCtx()
+        self.p.register(ctx)
+        tool = ctx.tools["position_add"]
+        self.assertEqual(tool["default_platforms"], ("telegram",))
+        self.assertEqual(tool["toolset"], "aa_records")
+        self.assertEqual(tool["schema"]["parameters"]["required"],
+                         ["account", "underlying", "type", "size", "entry_price"])
+        self.assertEqual(tool["schema"]["parameters"]["properties"]["type"]["enum"],
+                         ["stock", "call", "put", "crypto"])
+        out = json.loads(tool["handler"](pos(), task_id="t", session_id="s"))
+        self.assertTrue(out["success"], out)
 
 
 if __name__ == "__main__":

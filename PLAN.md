@@ -436,9 +436,36 @@ Most of this comes from the VM test.
   same `aa_research` list as the bets tools. Live on 2026-12-08 the
   model passed the asset in the spelling already on file when Casey
   typed it in lower case, and asked for the place when it was left out.
-  Reading holdings is still
-  the model's until `holdings_show`, and positions still go through the
-  `file` toolset, so `file` stays on Telegram.
+  Positions still go through the `file` toolset, so `file` stays on
+  Telegram.
+- Holdings are read by code (2026-12-08). `holdings_show` takes no
+  arguments and lists every row with its line. An asset on more than one
+  line gets a total, added as exact decimals. It gives no dollar value,
+  because the file holds no prices and a price is a web fact the model
+  would have to supply. A row it cannot read is listed and left out, the
+  rule the bets summary follows. `/holdings` is the same text with no
+  model. A filter by asset waits until a real list is too long to read.
+  Live result (2026-12-08): `/holdings` and "What do I hold?" gave the
+  same one-row list. Asked what the Bitcoin was worth, the model did not
+  call the tool. It took the amount from earlier in the chat, multiplied
+  it by three prices from search results it had not opened, and showed
+  short links. The amount matched the file. The sum was the model's own.
+- A position is opened by code (2026-12-08). `position_add` appends one
+  row to `positions.csv` and never replaces one, because a position is
+  an event and the holdings file is a snapshot. Casey's rules: the type
+  is `stock`, `call`, `put` or `crypto`, a negative size is a short or a
+  written option, and an option's entry price is the premium per share
+  as quoted, so later profit code multiplies by 100 per contract. The
+  file keeps its columns, with no side column. Positions and holdings
+  share one table reader, so both refuse a wrong header and a line
+  break inside a cell the same way.
+  Live result (2026-12-08): a stock row and a written call were added
+  and the earlier row was kept byte for byte, with a final newline
+  added. A put with no strike was asked about first, then refused by
+  the tool. The model caught a repeated position itself and asked, so
+  the code's duplicate refusal is shown by tests only. The earlier row,
+  written by the model before the tool, has the type `long call`, which
+  the later position tools must list as unreadable and never guess at.
 - `/bets` and `/open` are plugin slash commands (2026-12-07). In
   v0.23.6 `ctx.register_command` takes a handler called as
   `handler(raw_args, **context)`, and its text is the reply with no
@@ -619,7 +646,7 @@ confirmed again as Roadmap phases 3 and 5 run.
 | `~/.config/systemd/user/`, `/var/lib/systemd/linger/hermes` | The gateway service and start at boot | Rolled back | Lost. README Telegram step 4 |
 | `~/.hermes/plugins/aa_guard/` | The cron guard and offline reply | Rolled back, and so is `cronjob` in Telegram's toolsets | Lost. README Telegram step 5, guard before tool |
 | `~/.hermes/plugins/aa_research/` | The Sources footer, the records reply and the odds collector | Rolled back | Lost. README Telegram steps 8 and 9 |
-| `~/.hermes/plugins/aa_records/` | The `bets_summary`, `bet_add`, `bet_settle` and `holding_set` tools, and the `/bets` and `/open` commands | Rolled back, and so is `aa_records` in Telegram's toolsets | Lost. README Telegram step 10 |
+| `~/.hermes/plugins/aa_records/` | The `bets_summary`, `bet_add`, `bet_settle`, `holding_set`, `holdings_show` and `position_add` tools, and the `/bets`, `/open` and `/holdings` commands | Rolled back, and so is `aa_records` in Telegram's toolsets | Lost. README Telegram step 10 |
 | `~/.cache/auto-agent/odds/` | Cached odds answers and the last known credits left | Rolled back | Lost. Answers are fetched again. With `quota.json` gone the floor is not applied until the next answer that reports the credits left |
 | `~/.hermes/SOUL.md` | The installer's persona plus the standing rules | Rolled back to the snapshot's copy | Lost. README Telegram step 6 appends `hermes-config/SOUL.md` again |
 | `~/records/sports-betting/`, `~/records/finance/` | Casey's bets, holdings and positions, written by the bot | Rolled back | Lost. Copy them to the PC first with README, *Backing up the records*, and copy them back after. Nothing does this on a schedule |

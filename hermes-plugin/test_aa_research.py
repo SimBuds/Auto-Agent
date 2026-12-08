@@ -309,6 +309,32 @@ class TestRecordsReply(Base):
         self.remember("holding_set", summary("Recorded on line 2"))
         self.assertEqual(self.final("answer"), "Recorded on line 2")
 
+    def test_the_holdings_list_is_the_whole_reply(self):
+        self.remember("holdings_show", summary("Holdings from records/finance/holdings.csv, listed by code: 1 row."))
+        self.assertEqual(self.final("You hold about 0.6 BTC."),
+                         "Holdings from records/finance/holdings.csv, listed by code: 1 row.")
+
+    def test_holdings_that_could_not_be_read_say_so(self):
+        self.remember("holdings_show", summary(error="No holdings file yet (records/finance/holdings.csv)."))
+        self.assertEqual(self.final("You hold nothing."),
+                         "Could not read the holdings: No holdings file yet (records/finance/holdings.csv).")
+
+    def test_a_set_then_the_list_show_both(self):
+        self.remember("holding_set", summary("Recorded on line 2"))
+        self.remember("holdings_show", summary("Holdings from x"))
+        self.assertEqual(self.final("ok"), "Recorded on line 2\n\nHoldings from x")
+
+    def test_a_position_add_reply_is_the_whole_reply(self):
+        self.remember("position_add", summary("Recorded on line 2 of records/finance/positions.csv:\nlong 100 AAPL."))
+        self.assertEqual(self.final("Done, 10 shares recorded!"),
+                         "Recorded on line 2 of records/finance/positions.csv:\nlong 100 AAPL.")
+
+    def test_a_position_that_was_not_recorded_says_so(self):
+        self.remember("position_add", summary(error="size is missing."))
+        self.assertEqual(self.final("Recorded!"), "Position not recorded: size is missing.")
+        self.remember("position_add", "not json")
+        self.assertEqual(self.final("Recorded!"), "Position not recorded: the tool returned an unreadable result.")
+
     def test_the_open_list_then_a_settle_show_both(self):
         self.remember("bet_settle", summary("Open bets in records/sports-betting/bets.csv:\n  line 2: x"))
         self.remember("bet_settle", summary("Settled line 2"))

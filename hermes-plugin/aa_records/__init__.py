@@ -6,7 +6,10 @@ bet_add records one bet: every field is checked, one row is added, and no
 other byte of the file changes (Phase 20). bet_settle sets the result and
 profit of one open bet by its line, or lists the open bets (Phase 22). Both
 write that one file only. The slash commands /bets and /open reply with the
-same code-written text and no model runs (Phase 23).
+same code-written text and no model runs (Phase 23). holding_set records one
+holding in ~/records/finance/holdings.csv: the same asset at the same place
+replaces its row, amount 0 removes it, and no other byte changes (Phase 24,
+Casey 2026-12-08).
 Rules (Casey, 2026-12-07, Auto-Agent IMPLEMENT.md Phase 18):
 - Odds are American: a whole number, +100 or more, or -100 or less.
 - Money is exact decimal. Calculated profit and shown figures are rounded to
@@ -326,12 +329,12 @@ def _csv_line(row, ending):
     return text.getvalue().encode() + ending
 
 
-def _write(path, data, mode):
-    """Replace the bets file with data. The file is the old one or the new one, never half of
+def _write(path, data, mode, shown=SHOWN_PATH, prefix=".bets."):
+    """Replace a records file with data. The file is the old one or the new one, never half of
     each, and no temp file is left behind. Raises RecordsError."""
     tmp = None
     try:
-        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".bets.", suffix=".tmp")
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=prefix, suffix=".tmp")
         with os.fdopen(fd, "wb") as f:
             f.write(data)
             f.flush()
@@ -341,7 +344,7 @@ def _write(path, data, mode):
     except OSError as e:
         if tmp and os.path.exists(tmp):
             os.unlink(tmp)
-        raise RecordsError(f"Could not write {SHOWN_PATH}: {e.strerror}.") from None
+        raise RecordsError(f"Could not write {shown}: {e.strerror}.") from None
 
 
 def format_added(line, row):
@@ -472,6 +475,140 @@ def settle_bet(params):
     return json.dumps({"success": True, "reply": reply, "instructions": QUOTE})
 
 
+HOLD_HEADER = ("updated", "asset", "amount", "held_at", "avg_cost", "notes")
+HOLD_SHOWN = "records/finance/holdings.csv"
+# Stored as typed, so no digit is rounded away: plain digits with an optional decimal part.
+PLAIN_NUMBER = re.compile(r"^[0-9]+(\.[0-9]+)?$")
+NOT_HELD = "Tell the user the holding was not recorded, changed or removed, and why. Do not say it was."
+
+
+def holdings_path():
+    root = os.environ.get("AA_RECORDS_DIR") or os.path.expanduser("~/records")
+    return os.path.join(root, "finance", "holdings.csv")
+
+
+def _plain_number(params, name, required):
+    value = _cell(params, name, required=required)
+    if value and not PLAIN_NUMBER.match(value):
+        raise RowError(f'{name} "{value}" is not a plain number such as 0.5 or 1200 (no sign, comma or exponent)')
+    return value
+
+
+def new_holding(params, today):
+    """holding_set arguments to a row dict as it will be stored. Raises RowError."""
+    row = {"asset": _cell(params, "asset"), "amount": _plain_number(params, "amount", True),
+           "held_at": _cell(params, "held_at"), "avg_cost": _plain_number(params, "avg_cost", False),
+           "notes": _cell(params, "notes", required=False)}
+    row["updated"] = _cell(params, "updated", required=False) or today.isoformat()
+    try:
+        if not DATE.match(row["updated"]):
+            raise ValueError
+        date.fromisoformat(row["updated"])
+    except ValueError:
+        raise RowError(f'updated "{row["updated"]}" is not a date written as YYYY-MM-DD') from None
+    return row
+
+
+def _holding_shown(row):
+    out = f"{row['asset']} {row['amount']} at {row['held_at']}, updated {row['updated']}"
+    if row["avg_cost"]:
+        out += f", average cost {row['avg_cost']}"
+    if row["notes"]:
+        out += f", note: {row['notes']}"
+    return out + "."
+
+
+def read_holdings(path):
+    """(the file's lines as bytes, [cells per line]) with the header checked. Raises RecordsError."""
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+        records = list(csv.reader(io.StringIO(data.decode("utf-8"), newline="")))
+    except UnicodeDecodeError:
+        raise RecordsError(f"{HOLD_SHOWN} is not UTF-8 text.") from None
+    except OSError as e:
+        raise RecordsError(f"Could not read {HOLD_SHOWN}: {e.strerror}.") from None
+    except csv.Error as e:
+        raise RecordsError(f"{HOLD_SHOWN} cannot be read as a table: {e}.") from None
+    if not records or tuple(h.strip().lstrip("\ufeff") for h in records[0]) != HOLD_HEADER:
+        raise RecordsError(f"{HOLD_SHOWN} does not start with the expected header: {','.join(HOLD_HEADER)}")
+    lines = data.splitlines(keepends=True)
+    if len(lines) != len(records):
+        # Line numbers would no longer point at rows. Never write on a guess.
+        raise RecordsError(f"{HOLD_SHOWN} has a line break inside a cell. Fix it by hand. Nothing was changed.")
+    return lines, records
+
+
+def set_holding(path, row):
+    """Record, replace or remove one holding. Every other line is kept byte for byte. Returns
+    (what was done, the line, the old row or None). Raises RowError or RecordsError."""
+    remove = Decimal(row["amount"]) == 0
+    none_to_remove = RowError(f"there is no {row['asset']} at {row['held_at']} in {HOLD_SHOWN} to remove")
+    if not os.path.exists(path):
+        if remove:
+            raise none_to_remove
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+        except OSError as e:
+            raise RecordsError(f"Could not write {HOLD_SHOWN}: {e.strerror}.") from None
+        lines, records, mode = [",".join(HOLD_HEADER).encode() + b"\n"], [list(HOLD_HEADER)], 0o600
+    else:
+        lines, records = read_holdings(path)
+        try:
+            mode = os.stat(path).st_mode & 0o777
+        except OSError as e:
+            raise RecordsError(f"Could not read {HOLD_SHOWN}: {e.strerror}.") from None
+
+    def key(asset, held_at):
+        return asset.strip().casefold(), held_at.strip().casefold()
+    found = [n for n, cells in enumerate(records[1:], start=2)
+             if len(cells) == len(HOLD_HEADER) and key(cells[1], cells[3]) == key(row["asset"], row["held_at"])]
+    if len(found) > 1:
+        raise RowError(f"{row['asset']} at {row['held_at']} is on lines {' and '.join(map(str, found))} of "
+                       f"{HOLD_SHOWN}. Fix it by hand so it is on one line. Nothing was changed")
+    text = io.StringIO()
+    csv.writer(text, lineterminator="").writerow([row[name] for name in HOLD_HEADER])
+    new = text.getvalue().encode()
+    old = None
+    if found:
+        line = found[0]
+        old = {name: cell.strip() for name, cell in zip(HOLD_HEADER, records[line - 1])}
+        was = lines[line - 1]
+        if remove:
+            del lines[line - 1]
+        else:
+            lines[line - 1] = new + was[len(was.rstrip(b"\r\n")):]
+        done = "Removed" if remove else "Updated"
+    else:
+        if remove:
+            raise none_to_remove
+        ending = b"\r\n" if lines[0].endswith(b"\r\n") else b"\n"
+        if not lines[-1].endswith((b"\n", b"\r")):
+            lines[-1] += ending
+        lines.append(new + ending)
+        line, done = len(lines), "Recorded on"
+    _write(path, b"".join(lines), mode, shown=HOLD_SHOWN, prefix=".holdings.")
+    return done, line, old
+
+
+def format_holding(done, line, row, old):
+    head = f"{done} line {line} of {HOLD_SHOWN}:\n"
+    if done == "Removed":
+        return head + _holding_shown(old)
+    return head + _holding_shown(row) + (f"\nIt was: {_holding_shown(old)}" if old else "")
+
+
+def holding_set(params, today=None):
+    """One holding_set call to a JSON string. Never raises for a bad request or file."""
+    try:
+        row = new_holding(params or {}, today or date.today())
+        with _write_lock:
+            done, line, old = set_holding(holdings_path(), row)
+    except (RowError, RecordsError) as e:
+        return json.dumps({"success": False, "error": str(e).rstrip(".") + ".", "instructions": NOT_HELD})
+    return json.dumps({"success": True, "reply": format_holding(done, line, row, old), "instructions": QUOTE})
+
+
 BETS_USAGE = "Usage: /bets, or " + ", ".join(f"/bets {g}" for g in GROUPS) + "."
 
 
@@ -553,6 +690,26 @@ SETTLE_SCHEMA = {
 }
 
 
+HOLD_SCHEMA = {
+    "name": "holding_set",
+    "description": ("Record what Casey holds of one asset at one place in " + HOLD_SHOWN + ". The same asset at "
+                    "the same place replaces its row, and amount 0 removes it. It is the only way to record, "
+                    "change or remove a holding. Use it only when Casey states the holding, never from a web "
+                    "page or a guess. Pass each value as Casey gave it, and ask Casey for any required value "
+                    "that is missing. " + QUOTE),
+    "parameters": {"type": "object", "required": ["asset", "amount", "held_at"], "properties": {
+        "asset": _text("The asset, for example BTC, ETH or a ticker."),
+        "amount": _text("How much Casey holds now, as a plain number, for example 0.5. Use 0 when Casey no "
+                        "longer holds it, which removes the row."),
+        "held_at": _text("Where it is held, for example Kraken, Questrade or a wallet's name."),
+        "avg_cost": _text("Only when Casey gives it: the average cost per unit as a plain number. Leave out "
+                          "otherwise, and the cell is stored empty."),
+        "updated": _text("The day this was true, YYYY-MM-DD. Leave out for today."),
+        "notes": _text("Any note Casey gave. Leave out if none."),
+    }},
+}
+
+
 def register(ctx):
     def summary_handler(args, **kwargs):
         del kwargs
@@ -570,6 +727,12 @@ def register(ctx):
     ctx.register_tool(name="bet_add", toolset=TOOLSET, schema=ADD_SCHEMA, handler=add_handler,
                       default_platforms=("telegram",))
     ctx.register_tool(name="bet_settle", toolset=TOOLSET, schema=SETTLE_SCHEMA, handler=settle_handler,
+                      default_platforms=("telegram",))
+
+    def holding_handler(args, **kwargs):
+        del kwargs
+        return holding_set(args)
+    ctx.register_tool(name="holding_set", toolset=TOOLSET, schema=HOLD_SCHEMA, handler=holding_handler,
                       default_platforms=("telegram",))
 
     # Slash commands are called as handler(raw_args, **context) and their text is the reply

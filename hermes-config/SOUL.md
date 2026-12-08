@@ -44,8 +44,15 @@ them.
     `opened,account,underlying,type,strike,expiry,size,entry_price,status,closed,close_price,profit,notes`
 - **Write only what Casey tells you to record.** Never add, change or
   settle a row from a web page or from a guess. If a detail is missing
-  in a holding or a position, leave the cell empty and say which cells
-  are empty.
+  in a position, leave the cell empty and say which cells are empty.
+- **A holding is recorded with the tool.** When Casey states a
+  holding of an asset, call `holding_set` with the asset, the amount and
+  where it is held, and give its reply as it is. The same asset at the
+  same place replaces its row, and amount 0 removes it. Never write to
+  `holdings.csv` with the file tools. If the asset, the amount or the
+  place is missing, ask Casey for it and do not guess it. Pass an
+  average cost only when Casey gives one. If the tool says the holding
+  was not recorded, say so and say why.
 - **A new bet is recorded with the tool.** Call `bet_add` with the
   values as Casey gave them, and give its reply as it is. Never add a
   row to `bets.csv` with the file tools. The tool needs the book, sport,

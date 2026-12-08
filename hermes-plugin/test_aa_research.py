@@ -293,6 +293,22 @@ class TestRecordsReply(Base):
         self.remember("bets_summary", summary("overall"))
         self.assertEqual(self.final("Done."), "Not settled: the bet on line 2 is already settled as win.\n\noverall")
 
+    def test_a_holding_set_reply_is_the_whole_reply(self):
+        self.remember("holding_set", summary("Updated line 3 of records/finance/holdings.csv:\nBTC 0.75 at Kraken."))
+        self.assertEqual(self.final("Got it, you now hold 0.57 BTC!"),
+                         "Updated line 3 of records/finance/holdings.csv:\nBTC 0.75 at Kraken.")
+
+    def test_a_holding_that_was_not_changed_says_so(self):
+        self.remember("holding_set", summary(error="amount is missing."))
+        self.assertEqual(self.final("Recorded!"), "Holding not changed: amount is missing.")
+        self.remember("holding_set", "not json")
+        self.assertEqual(self.final("Recorded!"), "Holding not changed: the tool returned an unreadable result.")
+
+    def test_a_failed_holding_is_dropped_when_the_retry_worked(self):
+        self.remember("holding_set", summary(error="held_at is missing."))
+        self.remember("holding_set", summary("Recorded on line 2"))
+        self.assertEqual(self.final("answer"), "Recorded on line 2")
+
     def test_the_open_list_then_a_settle_show_both(self):
         self.remember("bet_settle", summary("Open bets in records/sports-betting/bets.csv:\n  line 2: x"))
         self.remember("bet_settle", summary("Settled line 2"))

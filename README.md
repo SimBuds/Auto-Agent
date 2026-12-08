@@ -488,14 +488,14 @@ fi
 8. Install the `aa_research` plugin. After a web search or page read it
    adds a Sources list under the answer, built by code from what the web
    tools returned, so every link in it was really fetched. After a
-   records tool (`bets_summary`, `bet_add` or `bet_settle`, step 10) it replaces the
+   records tool (`bets_summary`, `bet_add`, `bet_settle` or `holding_set`, step 10) it replaces the
    reply with the tool's own text instead. The standing rules tell the model not to write its
    own list, so run step 6 again whenever `hermes-config/SOUL.md`
    changes:
 
 ```bash
 # Runs in: local terminal, host, in this repo, with the VM running. Safe to run twice: scp overwrites.
-python3 -B hermes-plugin/test_aa_research.py                # must end passed=43 failed=0
+python3 -B hermes-plugin/test_aa_research.py                # must end passed=46 failed=0
 ssh -p 22220 hermes@localhost 'mkdir -p ~/.hermes/plugins/aa_research'
 scp -P 22220 hermes-plugin/aa_research/plugin.yaml hermes-plugin/aa_research/__init__.py hermes@localhost:.hermes/plugins/aa_research/
 ssh -p 22220 hermes@localhost 'ls ~/.hermes/plugins/aa_research'   # must list __init__.py plugin.yaml
@@ -573,14 +573,15 @@ ls ~/.cache/auto-agent/odds                                # cached answers and 
 10. Install the `aa_records` plugin. `bets_summary` works out your
     betting record and totals by code from `bets.csv` and only reads.
     `bet_add` checks one new bet and adds its row. `bet_settle` sets
-    the result of one open bet by its line (rules for all three under
-    *Keeping track*). Run step 6 again first, because the standing rules
+    the result of one open bet by its line. `holding_set` records,
+    replaces or removes one holding in `holdings.csv` (rules for all
+    four under *Keeping track*). Run step 6 again first, because the standing rules
     tell the bot to use them. After a change to either plugin, run the
     first block here and in step 8 again, then restart the gateway:
 
 ```bash
 # Runs in: local terminal, host, in this repo, with the VM running. Safe to run twice: scp overwrites.
-python3 -B hermes-plugin/test_aa_records.py                 # must end passed=118 failed=0
+python3 -B hermes-plugin/test_aa_records.py                 # must end passed=145 failed=0
 ssh -p 22220 hermes@localhost 'mkdir -p ~/.hermes/plugins/aa_records'
 scp -P 22220 hermes-plugin/aa_records/plugin.yaml hermes-plugin/aa_records/__init__.py hermes@localhost:.hermes/plugins/aa_records/
 ssh -p 22220 hermes@localhost 'ls ~/.hermes/plugins/aa_records'   # must list __init__.py plugin.yaml
@@ -811,6 +812,21 @@ the files were still there after a gateway restart.
   `open` first, which clears the result and the profit and shows what
   they were. The code changes those two cells of that one row and
   nothing else.
+- A holding is recorded by `holding_set`, not by the model writing the
+  file. Tell the bot the asset, the amount and where it is held ("I hold
+  0.5 BTC on Kraken"), and it asks for any of the three that is missing.
+  `holdings.csv` is a snapshot with one row per asset and place. Telling
+  it a new amount for the same asset and place replaces that row, and
+  the reply shows the old row. Capitals and spaces do not matter for the
+  match. An amount of 0 removes the row. A replace stores only what you
+  said that time, so give the average cost again if you want it kept.
+  Amounts are stored as you typed them, with no rounding. The code
+  refuses a negative number, a comma or an exponent, a file with the
+  wrong header, and a file where the same asset and place is already on
+  two lines. Tried live on 2026-12-08 with a made-up asset: record,
+  replace, remove, and a holding with no place, which the bot asked
+  about first. Each reply was the tool's text only. Asking "what do I
+  hold" still goes through the model reading the file.
 - A photo of a bet slip works too (Telegram step 11). The bot lists what
   it read and asks before it records anything, and it asks for the
   American odds if the slip shows decimal ones. Check the list against
@@ -959,8 +975,8 @@ its `SKILL.md` before trusting it.
 | Path | What it is |
 | --- | --- |
 | `hermes-plugin/aa_guard/`, `hermes-plugin/test_aa_guard.py` | The plugin (cron guard and offline reply) and its tests. `python3 hermes-plugin/test_aa_guard.py` must end `passed=46 failed=0` |
-| `hermes-plugin/aa_research/`, `hermes-plugin/test_aa_research.py` | The plugin that writes the code-written parts of a reply (the Sources list, and the text of `bets_summary`, `bet_add` or `bet_settle` in place of the model's reply), and its tests. `python3 hermes-plugin/test_aa_research.py` must end `passed=43 failed=0` |
+| `hermes-plugin/aa_research/`, `hermes-plugin/test_aa_research.py` | The plugin that writes the code-written parts of a reply (the Sources list, and the text of `bets_summary`, `bet_add`, `bet_settle` or `holding_set` in place of the model's reply), and its tests. `python3 hermes-plugin/test_aa_research.py` must end `passed=46 failed=0` |
 | `hermes-plugin/aa_research/odds_collect.py`, `hermes-plugin/test_odds_collect.py`, `hermes-plugin/fixtures/odds/` | The Odds API collector (ported from Friends-Hermes), its tests and the API guide's sample responses. `python3 hermes-plugin/test_odds_collect.py` must end `passed=40 failed=0` |
-| `hermes-plugin/aa_records/`, `hermes-plugin/test_aa_records.py` | The plugin whose `bets_summary` tool works out betting totals by code whose `bet_add` tool records one checked bet, whose `bet_settle` tool settles one, and whose `/bets` and `/open` commands show the same text with no model, and its tests. `python3 hermes-plugin/test_aa_records.py` must end `passed=118 failed=0` |
+| `hermes-plugin/aa_records/`, `hermes-plugin/test_aa_records.py` | The plugin whose `bets_summary` tool works out betting totals by code whose `bet_add` tool records one checked bet, whose `bet_settle` tool settles one, whose `holding_set` tool records one holding, and whose `/bets` and `/open` commands show the same text with no model, and its tests. `python3 hermes-plugin/test_aa_records.py` must end `passed=145 failed=0` |
 | `hermes-config/SOUL.md` | The standing rules for every answer, appended to `~/.hermes/SOUL.md` in the VM (Telegram step 6) |
 | `PLAN.md`, `AGENTS.md` | The why and the roadmap, and the rules for coding agents |

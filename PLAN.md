@@ -425,6 +425,20 @@ Most of this comes from the VM test.
   `bets_summary`, and for "show me the bet" it read the file and
   worded the row itself. A list hidden behind a missing argument of the
   settle tool is not found by the model.
+- A holding is set by code (2026-12-08). `holding_set` takes one asset,
+  amount and place. Casey decided that `holdings.csv` is a snapshot: the
+  same asset at the same place replaces its row, and amount 0 removes
+  it, the one case where a tool deletes a row. A replace writes only
+  what Casey gave that time, because an old average cost beside a new
+  amount would look right and be wrong, and the reply shows the old row.
+  Amounts are kept as typed, since crypto amounts do not fit the cent
+  rounding the bets use. The tool's text is the whole reply, through the
+  same `aa_research` list as the bets tools. Live on 2026-12-08 the
+  model passed the asset in the spelling already on file when Casey
+  typed it in lower case, and asked for the place when it was left out.
+  Reading holdings is still
+  the model's until `holdings_show`, and positions still go through the
+  `file` toolset, so `file` stays on Telegram.
 - `/bets` and `/open` are plugin slash commands (2026-12-07). In
   v0.23.6 `ctx.register_command` takes a handler called as
   `handler(raw_args, **context)`, and its text is the reply with no
@@ -605,7 +619,7 @@ confirmed again as Roadmap phases 3 and 5 run.
 | `~/.config/systemd/user/`, `/var/lib/systemd/linger/hermes` | The gateway service and start at boot | Rolled back | Lost. README Telegram step 4 |
 | `~/.hermes/plugins/aa_guard/` | The cron guard and offline reply | Rolled back, and so is `cronjob` in Telegram's toolsets | Lost. README Telegram step 5, guard before tool |
 | `~/.hermes/plugins/aa_research/` | The Sources footer, the records reply and the odds collector | Rolled back | Lost. README Telegram steps 8 and 9 |
-| `~/.hermes/plugins/aa_records/` | The `bets_summary`, `bet_add` and `bet_settle` tools, and the `/bets` and `/open` commands | Rolled back, and so is `aa_records` in Telegram's toolsets | Lost. README Telegram step 10 |
+| `~/.hermes/plugins/aa_records/` | The `bets_summary`, `bet_add`, `bet_settle` and `holding_set` tools, and the `/bets` and `/open` commands | Rolled back, and so is `aa_records` in Telegram's toolsets | Lost. README Telegram step 10 |
 | `~/.cache/auto-agent/odds/` | Cached odds answers and the last known credits left | Rolled back | Lost. Answers are fetched again. With `quota.json` gone the floor is not applied until the next answer that reports the credits left |
 | `~/.hermes/SOUL.md` | The installer's persona plus the standing rules | Rolled back to the snapshot's copy | Lost. README Telegram step 6 appends `hermes-config/SOUL.md` again |
 | `~/records/sports-betting/`, `~/records/finance/` | Casey's bets, holdings and positions, written by the bot | Rolled back | Lost. Copy them to the PC first with README, *Backing up the records*, and copy them back after. Nothing does this on a schedule |

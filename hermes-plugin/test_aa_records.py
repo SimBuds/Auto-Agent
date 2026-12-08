@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for the aa_records plugin's bets_summary, bet_add and bet_settle tools. No Hermes, no network.
+"""Tests for the aa_records plugin's bets_summary, bet_add, bet_settle and holding_set tools. No Hermes, no network.
 
     python3 hermes-plugin/test_aa_records.py
 
@@ -148,10 +148,13 @@ class Base(unittest.TestCase):
 
 
 class TestRegister(Base):
-    def test_three_tools_in_their_own_toolset_on_telegram(self):
+    def test_four_tools_in_their_own_toolset_on_telegram(self):
         ctx = FakeCtx()
         self.p.register(ctx)
-        self.assertEqual(list(ctx.tools), ["bets_summary", "bet_add", "bet_settle"])
+        self.assertEqual(list(ctx.tools), ["bets_summary", "bet_add", "bet_settle", "holding_set"])
+        hold = ctx.tools["holding_set"]["schema"]["parameters"]
+        self.assertEqual(sorted(hold["required"]), ["amount", "asset", "held_at"])
+        self.assertEqual(sorted(hold["properties"]), ["amount", "asset", "avg_cost", "held_at", "notes", "updated"])
         st = ctx.tools["bet_settle"]["schema"]["parameters"]
         self.assertEqual(sorted(st["properties"]), ["line", "profit", "result"])
         self.assertEqual(st["properties"]["result"]["enum"], ["win", "loss", "push", "void", "open"])
@@ -933,7 +936,7 @@ class TestCommands(Base):
             self.assertNotRegex(cmd["description"], "[\u2013\u2014]")  # BotFather refuses dashes
             self.assertFalse(cmd["args_hint"].strip().startswith("<"), name)
         self.assertEqual(self.ctx.commands["open"]["args_hint"], "")
-        self.assertEqual(list(self.ctx.tools), ["bets_summary", "bet_add", "bet_settle"])
+        self.assertEqual(list(self.ctx.tools), ["bets_summary", "bet_add", "bet_settle", "holding_set"])
 
     def test_bets_is_the_summary_text(self):
         self.write(bet(), bet(result="loss", sport="NFL"), OPEN)
@@ -997,6 +1000,224 @@ class TestCommands(Base):
         self.assertEqual(self.raw(), before)
         self.assertEqual(os.path.getmtime(self.path), mtime)
         self.assertEqual(os.listdir(os.path.dirname(self.path)), ["bets.csv"])
+
+
+HOLD_HEADER = "updated,asset,amount,held_at,avg_cost,notes"
+
+
+def hold(**changes):
+    """holding_set arguments for one holding."""
+    args = {"updated": "2026-12-05", "asset": "BTC", "amount": "0.5", "held_at": "Kraken"}
+    args.update(changes)
+    return {k: v for k, v in args.items() if v is not None}
+
+
+class TestHolding(Base):
+    """Phase 24 (Casey, 2026-12-08): holding_set records one holding. The same asset at the same place
+    replaces its row, amount 0 removes it, and every other byte of the file is kept."""
+
+    def setUp(self):
+        super().setUp()
+        self.hpath = os.path.join(self.tmp.name, "finance", "holdings.csv")
+
+    def put(self, text, newline="\n"):
+        os.makedirs(os.path.dirname(self.hpath), exist_ok=True)
+        with open(self.hpath, "w", newline="") as f:
+            f.write(text.replace("\n", newline))
+
+    def got(self):
+        with open(self.hpath, "rb") as f:
+            return f.read().decode()
+
+    def set(self, **changes):
+        return json.loads(self.p.holding_set(hold(**changes), today=TODAY))
+
+    def ok(self, **changes):
+        out = self.set(**changes)
+        self.assertTrue(out["success"], out)
+        self.assertEqual(out["instructions"], self.p.QUOTE)
+        return out["reply"]
+
+    def refused(self, *words, **changes):
+        before = self.got() if os.path.exists(self.hpath) else None
+        out = self.set(**changes)
+        self.assertFalse(out["success"], out)
+        self.assertNotIn("reply", out)
+        self.assertIn("not", out["instructions"])
+        for word in words:
+            self.assertIn(word, out["error"])
+        self.assertEqual(self.got() if os.path.exists(self.hpath) else None, before)
+        return out["error"]
+
+    def test_first_holding_creates_the_file_with_the_header_at_mode_600(self):
+        reply = self.ok()
+        self.assertEqual(self.got(), HOLD_HEADER + "\n2026-12-05,BTC,0.5,Kraken,,\n")
+        self.assertEqual(os.stat(self.hpath).st_mode & 0o777, 0o600)
+        self.assertEqual(reply, "Recorded on line 2 of records/finance/holdings.csv:\n"
+                                "BTC 0.5 at Kraken, updated 2026-12-05.")
+        self.assertEqual(os.listdir(os.path.dirname(self.hpath)), ["holdings.csv"])
+
+    def test_every_cell_is_stored_and_shown(self):
+        reply = self.ok(avg_cost="91250.75", notes="cold, wallet")
+        self.assertEqual(self.got().splitlines()[1], '2026-12-05,BTC,0.5,Kraken,91250.75,"cold, wallet"')
+        self.assertIn("BTC 0.5 at Kraken, updated 2026-12-05, average cost 91250.75, note: cold, wallet.", reply)
+
+    def test_date_left_out_is_today(self):
+        self.ok(updated=None)
+        self.assertTrue(self.got().splitlines()[1].startswith("2026-11-30,BTC,"))
+
+    def test_amounts_are_stored_as_typed_with_no_rounding(self):
+        self.ok(amount="0.12345678901234567890", avg_cost="0.000001")
+        self.assertIn(",0.12345678901234567890,Kraken,0.000001,", self.got())
+
+    def test_a_number_argument_is_taken_as_its_text(self):
+        self.ok(amount=3)
+        self.assertIn(",BTC,3,Kraken,", self.got())
+
+    def test_a_second_asset_is_added_at_the_end(self):
+        self.put(HOLD_HEADER + "\n2026-12-01,ETH,2,Kraken,,\n")
+        reply = self.ok()
+        self.assertEqual(self.got(), HOLD_HEADER + "\n2026-12-01,ETH,2,Kraken,,\n2026-12-05,BTC,0.5,Kraken,,\n")
+        self.assertIn("Recorded on line 3 of", reply)
+
+    def test_the_same_asset_at_another_place_is_a_new_row(self):
+        self.put(HOLD_HEADER + "\n2026-12-01,BTC,1,Ledger,,\n")
+        self.assertIn("Recorded on line 3 of", self.ok())
+        self.assertEqual(len(self.got().splitlines()), 3)
+
+    def test_the_same_asset_and_place_replaces_its_line_and_shows_the_old_row(self):
+        self.put(HOLD_HEADER + "\n2026-12-01,ETH,2,Kraken,,\n2026-12-01,BTC,1,Kraken,90000,old note\n"
+                 "2026-12-02,SOL,10,Ledger,,\n")
+        reply = self.ok(amount="0.75")
+        self.assertEqual(self.got(), HOLD_HEADER + "\n2026-12-01,ETH,2,Kraken,,\n2026-12-05,BTC,0.75,Kraken,,\n"
+                                     "2026-12-02,SOL,10,Ledger,,\n")
+        self.assertEqual(reply, "Updated line 3 of records/finance/holdings.csv:\n"
+                                "BTC 0.75 at Kraken, updated 2026-12-05.\n"
+                                "It was: BTC 1 at Kraken, updated 2026-12-01, average cost 90000, note: old note.")
+
+    def test_case_and_spaces_do_not_stop_a_match(self):
+        self.put(HOLD_HEADER + "\n2026-12-01, btc ,1, KRAKEN ,,\n")
+        self.assertIn("Updated line 2 of", self.ok(asset="BTC", held_at="kraken"))
+        self.assertEqual(self.got(), HOLD_HEADER + "\n2026-12-05,BTC,0.5,kraken,,\n")
+
+    def test_amount_zero_removes_the_line(self):
+        self.put(HOLD_HEADER + "\n2026-12-01,ETH,2,Kraken,,\n2026-12-01,BTC,1,Kraken,90000,\n"
+                 "2026-12-02,SOL,10,Ledger,,\n")
+        for zero in ("0", "0.00"):
+            with self.subTest(zero=zero):
+                self.put(HOLD_HEADER + "\n2026-12-01,ETH,2,Kraken,,\n2026-12-01,BTC,1,Kraken,90000,\n"
+                         "2026-12-02,SOL,10,Ledger,,\n")
+                reply = self.ok(amount=zero)
+                self.assertEqual(self.got(), HOLD_HEADER + "\n2026-12-01,ETH,2,Kraken,,\n2026-12-02,SOL,10,Ledger,,\n")
+                self.assertEqual(reply, "Removed line 3 of records/finance/holdings.csv:\n"
+                                        "BTC 1 at Kraken, updated 2026-12-01, average cost 90000.")
+
+    def test_amount_zero_with_no_such_row_or_no_file_is_refused(self):
+        self.refused("no BTC at Kraken", amount="0")
+        self.assertFalse(os.path.exists(self.hpath))
+        self.put(HOLD_HEADER + "\n2026-12-01,ETH,2,Kraken,,\n")
+        self.refused("no BTC at Kraken", amount="0")
+
+    def test_a_missing_required_value_is_refused(self):
+        for name in ("asset", "amount", "held_at"):
+            with self.subTest(name=name):
+                self.refused(f"{name} is missing", **{name: None})
+                self.refused(f"{name} is missing", **{name: "  "})
+        self.assertFalse(os.path.exists(self.hpath))
+
+    def test_a_bad_amount_or_average_cost_is_refused(self):
+        for bad in ("-1", "1e3", "abc", "1,000", "1.", ".5", "+1", "1 2", "NaN", "Infinity", "0x10"):
+            with self.subTest(bad=bad):
+                self.refused("amount", amount=bad)
+                self.refused("avg_cost", avg_cost=bad)
+        self.refused("amount", amount=True)
+
+    def test_a_bad_date_is_refused(self):
+        for bad in ("2026-13-01", "12/05/2026", "2026-2-3", "today"):
+            with self.subTest(bad=bad):
+                self.refused("YYYY-MM-DD", updated=bad)
+
+    def test_a_line_break_in_an_argument_is_refused(self):
+        self.refused("line break", notes="a\nb")
+        self.refused("line break", asset="BT\rC")
+
+    def test_a_wrong_header_is_refused(self):
+        self.put("date,asset,amount\n2026-12-01,BTC,1\n")
+        self.refused("expected header", HOLD_HEADER)
+
+    def test_an_empty_file_is_refused(self):
+        self.put("")
+        self.refused("expected header")
+
+    def test_two_rows_for_the_same_asset_and_place_are_refused_and_both_lines_named(self):
+        self.put(HOLD_HEADER + "\n2026-12-01,BTC,1,Kraken,,\n2026-12-01,ETH,2,Kraken,,\n2026-12-02,btc,3,kraken,,\n")
+        error = self.refused("lines 2 and 4")
+        self.refused("lines 2 and 4", amount="0")
+        self.assertIn("by hand", error)
+
+    def test_a_line_break_inside_a_cell_of_the_file_is_refused(self):
+        self.put(HOLD_HEADER + '\n2026-12-01,ETH,2,Kraken,,"two\nlines"\n')
+        self.refused("line break")
+
+    def test_a_row_with_the_wrong_column_count_is_kept_as_it_is(self):
+        self.put(HOLD_HEADER + "\n2026-12-01,ETH,2\n2026-12-01,BTC,1,Kraken,,\n")
+        self.ok(amount="2")
+        self.assertEqual(self.got(), HOLD_HEADER + "\n2026-12-01,ETH,2\n2026-12-05,BTC,2,Kraken,,\n")
+
+    def test_no_trailing_newline_is_handled_and_other_bytes_kept(self):
+        self.put(HOLD_HEADER + "\n2026-12-01,ETH,2,Kraken,,")
+        self.ok()
+        self.assertEqual(self.got(), HOLD_HEADER + "\n2026-12-01,ETH,2,Kraken,,\n2026-12-05,BTC,0.5,Kraken,,\n")
+        self.put(HOLD_HEADER + "\n2026-12-01,BTC,2,Kraken,,")
+        self.ok()
+        self.assertEqual(self.got(), HOLD_HEADER + "\n2026-12-05,BTC,0.5,Kraken,,")
+
+    def test_crlf_endings_are_kept(self):
+        self.put(HOLD_HEADER + "\n2026-12-01,ETH,2,Kraken,,\n2026-12-01,BTC,1,Kraken,,\n", newline="\r\n")
+        self.ok()
+        self.assertEqual(self.got(), HOLD_HEADER + "\r\n2026-12-01,ETH,2,Kraken,,\r\n2026-12-05,BTC,0.5,Kraken,,\r\n")
+        self.ok(asset="ETH", amount="0")
+        self.assertEqual(self.got(), HOLD_HEADER + "\r\n2026-12-05,BTC,0.5,Kraken,,\r\n")
+
+    def test_the_file_mode_is_kept(self):
+        self.put(HOLD_HEADER + "\n")
+        os.chmod(self.hpath, 0o640)
+        self.ok()
+        self.assertEqual(os.stat(self.hpath).st_mode & 0o777, 0o640)
+
+    def test_a_failed_write_leaves_the_old_file_and_no_temp_file(self):
+        self.put(HOLD_HEADER + "\n2026-12-01,BTC,1,Kraken,,\n")
+        real = os.replace
+
+        def broken(*a, **k):
+            raise OSError(28, "No space left on device")
+        os.replace = broken
+        try:
+            error = self.refused("records/finance/holdings.csv", "No space left")
+        finally:
+            os.replace = real
+        self.assertNotIn(self.tmp.name, error)
+        self.assertEqual(os.listdir(os.path.dirname(self.hpath)), ["holdings.csv"])
+
+    def test_the_bets_file_is_never_touched(self):
+        self.write(bet())
+        before = self.raw()
+        self.ok()
+        self.ok(amount="2")
+        self.ok(amount="0")
+        self.assertEqual(self.raw(), before)
+        self.assertEqual(os.listdir(os.path.dirname(self.path)), ["bets.csv"])
+
+    def test_the_handler_takes_args_and_any_context_and_returns_a_string(self):
+        ctx = FakeCtx()
+        self.p.register(ctx)
+        out = ctx.tools["holding_set"]["handler"](hold(), task_id="t", session_id="s")
+        self.assertTrue(json.loads(out)["success"], out)
+        self.assertIn(",BTC,0.5,Kraken,", self.got())
+
+    def test_no_arguments_is_refused_and_does_not_raise(self):
+        self.assertFalse(json.loads(self.p.holding_set(None))["success"])
+        self.assertFalse(json.loads(self.p.holding_set({}))["success"])
 
 
 if __name__ == "__main__":

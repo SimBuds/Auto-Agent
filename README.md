@@ -488,14 +488,14 @@ fi
 8. Install the `aa_research` plugin. After a web search or page read it
    adds a Sources list under the answer, built by code from what the web
    tools returned, so every link in it was really fetched. After a
-   records tool (`bets_summary`, `bet_add`, `bet_settle`, `holding_set`, `holdings_show` or `position_add`, step 10) it replaces the
+   records tool (`bets_summary`, `bet_add`, `bet_settle`, `holding_set`, `holdings_show`, `position_add` or `position_close`, step 10) it replaces the
    reply with the tool's own text instead. The standing rules tell the model not to write its
    own list, so run step 6 again whenever `hermes-config/SOUL.md`
    changes:
 
 ```bash
 # Runs in: local terminal, host, in this repo, with the VM running. Safe to run twice: scp overwrites.
-python3 -B hermes-plugin/test_aa_research.py                # must end passed=51 failed=0
+python3 -B hermes-plugin/test_aa_research.py                # must end passed=54 failed=0
 ssh -p 22220 hermes@localhost 'mkdir -p ~/.hermes/plugins/aa_research'
 scp -P 22220 hermes-plugin/aa_research/plugin.yaml hermes-plugin/aa_research/__init__.py hermes@localhost:.hermes/plugins/aa_research/
 ssh -p 22220 hermes@localhost 'ls ~/.hermes/plugins/aa_research'   # must list __init__.py plugin.yaml
@@ -576,13 +576,14 @@ ls ~/.cache/auto-agent/odds                                # cached answers and 
     the result of one open bet by its line. `holding_set` records,
     replaces or removes one holding in `holdings.csv`, and
     `holdings_show` lists them. `position_add` adds one opened position
-    to `positions.csv` (rules for all six under *Keeping track*). Run step 6 again first, because the standing rules
+    to `positions.csv`, and `position_close` closes one by its line and
+    works out the profit (rules for all seven under *Keeping track*). Run step 6 again first, because the standing rules
     tell the bot to use them. After a change to either plugin, run the
     first block here and in step 8 again, then restart the gateway:
 
 ```bash
 # Runs in: local terminal, host, in this repo, with the VM running. Safe to run twice: scp overwrites.
-python3 -B hermes-plugin/test_aa_records.py                 # must end passed=184 failed=0
+python3 -B hermes-plugin/test_aa_records.py                 # must end passed=217 failed=0
 ssh -p 22220 hermes@localhost 'mkdir -p ~/.hermes/plugins/aa_records'
 scp -P 22220 hermes-plugin/aa_records/plugin.yaml hermes-plugin/aa_records/__init__.py hermes@localhost:.hermes/plugins/aa_records/
 ssh -p 22220 hermes@localhost 'ls ~/.hermes/plugins/aa_records'   # must list __init__.py plugin.yaml
@@ -842,12 +843,26 @@ the files were still there after a gateway restart.
   as quoted (2.35, not 235). The bot asks for the account, the ticker,
   the type, the size or the entry price if one is missing. The same
   open position twice is refused unless a note tells them apart.
-  Closing a position and listing positions are not tools yet. Tried
+  Tried
   live on 2026-12-08 with a made-up ticker: shares and a sold call were
   each recorded with the tool's text as the whole reply, and a put with
   no strike was not recorded. The file gained those two rows and a
   final newline, and nothing else changed. A row written before the
   tool can hold a type the tool would refuse, such as `long call`.
+- A position is closed by `position_close`, by its line. Say what it
+  closed at ("I closed the AAPL shares at 190") and the code works out
+  the profit: close price minus entry price, times the size, times 100
+  for a call or put. A short's negative size gives the right sign, so a
+  sold call bought back cheaper is a gain. The profit is stored exactly,
+  with no rounding, and the reply shows the sum it used. You cannot give
+  the profit yourself, so broker fees are not in it. An option that
+  expired worthless closes at 0. The whole position is closed: a partial
+  close is not recorded yet. A closed position must be reopened ("reopen
+  line 3") before it can be closed with other values. "Which positions
+  are open?" lists the open ones with their lines. A row the code cannot
+  read is never changed, and the list names it with the reason. Closed
+  positions and totals are still read by the model until the list tool
+  exists. Not yet tried live.
 - A photo of a bet slip works too (Telegram step 11). The bot lists what
   it read and asks before it records anything, and it asks for the
   American odds if the slip shows decimal ones. Check the list against
@@ -996,8 +1011,8 @@ its `SKILL.md` before trusting it.
 | Path | What it is |
 | --- | --- |
 | `hermes-plugin/aa_guard/`, `hermes-plugin/test_aa_guard.py` | The plugin (cron guard and offline reply) and its tests. `python3 hermes-plugin/test_aa_guard.py` must end `passed=46 failed=0` |
-| `hermes-plugin/aa_research/`, `hermes-plugin/test_aa_research.py` | The plugin that writes the code-written parts of a reply (the Sources list, and the text of `bets_summary`, `bet_add`, `bet_settle`, `holding_set`, `holdings_show` or `position_add` in place of the model's reply), and its tests. `python3 hermes-plugin/test_aa_research.py` must end `passed=51 failed=0` |
+| `hermes-plugin/aa_research/`, `hermes-plugin/test_aa_research.py` | The plugin that writes the code-written parts of a reply (the Sources list, and the text of `bets_summary`, `bet_add`, `bet_settle`, `holding_set`, `holdings_show`, `position_add` or `position_close` in place of the model's reply), and its tests. `python3 hermes-plugin/test_aa_research.py` must end `passed=54 failed=0` |
 | `hermes-plugin/aa_research/odds_collect.py`, `hermes-plugin/test_odds_collect.py`, `hermes-plugin/fixtures/odds/` | The Odds API collector (ported from Friends-Hermes), its tests and the API guide's sample responses. `python3 hermes-plugin/test_odds_collect.py` must end `passed=40 failed=0` |
-| `hermes-plugin/aa_records/`, `hermes-plugin/test_aa_records.py` | The plugin whose `bets_summary` tool works out betting totals by code whose `bet_add` tool records one checked bet, whose `bet_settle` tool settles one, whose `holding_set` tool records one holding, whose `holdings_show` tool lists them, whose `position_add` tool records one opened position, and whose `/bets`, `/open` and `/holdings` commands show the same text with no model, and its tests. `python3 hermes-plugin/test_aa_records.py` must end `passed=184 failed=0` |
+| `hermes-plugin/aa_records/`, `hermes-plugin/test_aa_records.py` | The plugin whose `bets_summary` tool works out betting totals by code whose `bet_add` tool records one checked bet, whose `bet_settle` tool settles one, whose `holding_set` tool records one holding, whose `holdings_show` tool lists them, whose `position_add` tool records one opened position, whose `position_close` tool closes one and works out its profit, and whose `/bets`, `/open` and `/holdings` commands show the same text with no model, and its tests. `python3 hermes-plugin/test_aa_records.py` must end `passed=217 failed=0` |
 | `hermes-config/SOUL.md` | The standing rules for every answer, appended to `~/.hermes/SOUL.md` in the VM (Telegram step 6) |
 | `PLAN.md`, `AGENTS.md` | The why and the roadmap, and the rules for coding agents |

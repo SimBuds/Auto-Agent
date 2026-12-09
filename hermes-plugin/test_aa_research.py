@@ -335,6 +335,22 @@ class TestRecordsReply(Base):
         self.remember("position_add", "not json")
         self.assertEqual(self.final("Recorded!"), "Position not recorded: the tool returned an unreadable result.")
 
+    def test_a_position_close_reply_is_the_whole_reply(self):
+        self.remember("position_close", summary("Closed line 2 of records/finance/positions.csv:\nprofit +250.00."))
+        self.assertEqual(self.final("Closed, you made about $300!"),
+                         "Closed line 2 of records/finance/positions.csv:\nprofit +250.00.")
+
+    def test_a_position_that_was_not_closed_says_so(self):
+        self.remember("position_close", summary(error="close_price is missing."))
+        self.assertEqual(self.final("Closed!"), "Position not closed: close_price is missing.")
+        self.remember("position_close", "not json")
+        self.assertEqual(self.final("Closed!"), "Position not closed: the tool returned an unreadable result.")
+
+    def test_the_open_positions_then_a_close_show_both(self):
+        self.remember("position_close", summary("Open positions in x:\n  line 2: y"))
+        self.remember("position_close", summary("Closed line 2"))
+        self.assertEqual(self.final("ok"), "Open positions in x:\n  line 2: y\n\nClosed line 2")
+
     def test_the_open_list_then_a_settle_show_both(self):
         self.remember("bet_settle", summary("Open bets in records/sports-betting/bets.csv:\n  line 2: x"))
         self.remember("bet_settle", summary("Settled line 2"))

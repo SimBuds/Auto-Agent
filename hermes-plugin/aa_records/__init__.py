@@ -32,7 +32,7 @@ import re
 import tempfile
 import threading
 from datetime import date
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import Decimal, Inexact, InvalidOperation, ROUND_HALF_UP, localcontext
 
 TOOLSET = "aa_records"
 HEADER = ("date", "book", "sport", "event", "market", "pick", "odds", "stake", "result", "profit", "notes")
@@ -797,6 +797,172 @@ def position_add(params, today=None):
     return json.dumps({"success": True, "reply": reply, "instructions": QUOTE})
 
 
+CONTRACT_SHARES = 100  # one call or put contract covers 100 shares, and prices are per share
+POS_STATUS = ("open", "closed")
+ACTIONS = ("close", "reopen")
+NOT_CLOSED = ("Tell the user the position was not closed or reopened, and why. Do not say it was, and do not "
+              "work out a profit yourself.")
+
+
+def list_positions(records):
+    """([(line, row dict)], [(line, reason)]) for every data row of read_positions()'s records.
+    Type and status are lower case in the row dict. A row with a reason is never guessed at."""
+    rows, skipped = [], []
+    for line, cells in enumerate(records[1:], start=2):
+        if not cells or all(not c.strip() for c in cells):
+            continue
+        if len(cells) != len(POS_HEADER):
+            skipped.append((line, f"it has {len(cells)} columns, not {len(POS_HEADER)}"))
+            continue
+        row = {name: cell.strip() for name, cell in zip(POS_HEADER, cells)}
+        row["type"], row["status"] = row["type"].lower(), row["status"].lower()
+        option = row["type"] in OPTIONS
+        if not row["account"] or not row["underlying"]:
+            why = f"it has no {'underlying' if row['account'] else 'account'}"
+        elif row["type"] not in POS_TYPES:
+            why = f'the type "{row["type"]}" is not one of {", ".join(POS_TYPES)}'
+        elif not SIGNED_NUMBER.match(row["size"]) or Decimal(row["size"]) == 0:
+            why = f'the size "{row["size"]}" is not a number other than 0'
+        elif option and "." in row["size"]:
+            why = f'the size "{row["size"]}" is not a whole number of contracts'
+        elif not PLAIN_NUMBER.match(row["entry_price"]):
+            why = f'the entry_price "{row["entry_price"]}" is not a plain number'
+        elif row["status"] not in POS_STATUS:
+            why = f'the status "{row["status"]}" is not open or closed'
+        elif not _is_date(row["opened"]):
+            why = f'the opened "{row["opened"]}" is not a date written as YYYY-MM-DD'
+        else:
+            rows.append((line, row))
+            continue
+        skipped.append((line, why))
+    return rows, skipped
+
+
+def _is_date(value):
+    try:
+        return bool(DATE.match(value)) and bool(date.fromisoformat(value))
+    except ValueError:
+        return False
+
+
+def position_profit(row, close_price):
+    """(close - entry) x size, times 100 for a call or put, as an exact decimal. A short's negative
+    size gives the right sign. Raises RowError when the product cannot be held exactly."""
+    try:
+        with localcontext() as ctx:
+            ctx.prec = 60
+            ctx.traps[Inexact] = True
+            profit = (Decimal(close_price) - Decimal(row["entry_price"])) * Decimal(row["size"])
+            if row["type"] in OPTIONS:
+                profit *= CONTRACT_SHARES
+    except Inexact:
+        raise RowError("the numbers are too long to multiply exactly. Nothing was changed") from None
+    return profit if profit else Decimal("0")  # never a negative zero
+
+
+def _exact(d):
+    """An exact decimal as stored: no digit rounded away, and at least two decimals."""
+    return f"{d:f}" if d.as_tuple().exponent <= -2 else f"{d:.2f}"
+
+
+def _trim(d):
+    """Drop trailing zeros past two decimals, so 150.0000 is stored as 150.00."""
+    text = f"{d:f}"
+    if "." in text:
+        whole, part = text.split(".")
+        d = Decimal(whole + "." + part.rstrip("0")) if part.rstrip("0") else Decimal(whole)
+    return d
+
+
+def format_open_positions(rows, skipped):
+    found = [(line, row) for line, row in rows if row["status"] == "open"]
+    if found:
+        out = [f"Open positions in {POS_SHOWN}:"]
+        out += [f"  line {line}: {_position_shown(row)}" for line, row in found]
+        out.append(f"{len(found)} open position{'' if len(found) == 1 else 's'}.")
+    else:
+        out = [f"No open positions in {POS_SHOWN}" + (" could be read." if skipped else ".")]
+    if skipped:
+        out += ["Left out, because the code cannot read them:"] + [f"  line {line}: {why}." for line, why in skipped]
+    return "\n".join(out)
+
+
+def close_row(path, line, action, close_price, closed):
+    """Close or reopen the position on one line. Only the status, closed, close_price and profit
+    cells of that line change, and every other byte is kept. Returns the reply text. Raises
+    RowError or RecordsError."""
+    lines, records = read_positions(path)
+    if line == 1:
+        raise RowError("line 1 is the header, not a position")
+    rows, skipped = list_positions(records)
+    for bad, why in skipped:
+        if bad == line:
+            raise RowError(f"line {line} cannot be read: {why}")
+    row = dict(rows).get(line)
+    if row is None:
+        raise RowError(f"there is no position on line {line}")
+    shown = _position_shown(row)
+    option = " per share" if row["type"] in OPTIONS else ""
+    if action == "reopen":
+        if row["status"] == "open":
+            raise RowError(f"the position on line {line} is already open")
+        new = {"status": "open", "closed": "", "close_price": "", "profit": ""}
+        reply = (f"Reopened line {line} of {POS_SHOWN}:\n{shown}\nIt was closed at {row['close_price']}{option} "
+                 f"on {row['closed']}, profit {row['profit']}.")
+    else:
+        if row["status"] == "closed":
+            raise RowError(f"the position on line {line} is already closed. Reopen it first to change it")
+        if closed < row["opened"]:
+            raise RowError(f"the closed date {closed} is before the opened date {row['opened']}")
+        profit = _trim(position_profit(row, close_price))
+        new = {"status": "closed", "closed": closed, "close_price": close_price, "profit": _exact(profit)}
+        sign = "+" if profit > 0 else ""
+        reply = (f"Closed line {line} of {POS_SHOWN}:\n{shown}\n"
+                 f"Closed at {close_price}{option} on {closed}, profit {sign}{new['profit']}.\n"
+                 f"Worked out by code: ({close_price} - {row['entry_price']}) x {row['size']}"
+                 f"{' x ' + str(CONTRACT_SHARES) if option else ''}.")
+    try:
+        mode = os.stat(path).st_mode & 0o777
+    except OSError as e:
+        raise RecordsError(f"Could not read {POS_SHOWN}: {e.strerror}.") from None
+    # The cells as stored, so nothing but the four named cells changes on the line.
+    cells = [new.get(name, cell) for name, cell in zip(POS_HEADER, records[line - 1])]
+    text = io.StringIO()
+    csv.writer(text, lineterminator="").writerow(cells)
+    old = lines[line - 1]
+    lines[line - 1] = text.getvalue().encode() + old[len(old.rstrip(b"\r\n")):]
+    _write(path, b"".join(lines), mode, shown=POS_SHOWN, prefix=".positions.")
+    return reply
+
+
+def position_close(params, today=None):
+    """One position_close call to a JSON string. Never raises for a bad request or file."""
+    params = params or {}
+    try:
+        action = _cell(params, "action", required=False).lower() or "close"
+        if action not in ACTIONS:
+            raise RowError(f'action "{action}" is not {" or ".join(ACTIONS)}')
+        line = _cell(params, "line", required=action == "reopen")
+        if not line:
+            reply = format_open_positions(*list_positions(read_positions(positions_path())[1]))
+        else:
+            if not re.fullmatch(r"-?\d+", line):
+                raise RowError(f'line "{line}" is not a whole number')
+            close_price = closed = ""
+            if action == "reopen":
+                for name in ("close_price", "closed"):
+                    if _cell(params, name, required=False):
+                        raise RowError(f"a reopen takes no {name}. It clears the close and the profit")
+            else:
+                close_price = _plain_number(params, "close_price", True)
+                closed = _date_cell(params, "closed", (today or date.today()).isoformat())
+            with _write_lock:
+                reply = close_row(positions_path(), int(line), action, close_price, closed)
+    except (RowError, RecordsError) as e:
+        return json.dumps({"success": False, "error": str(e).rstrip(".") + ".", "instructions": NOT_CLOSED})
+    return json.dumps({"success": True, "reply": reply, "instructions": QUOTE})
+
+
 BETS_USAGE = "Usage: /bets, or " + ", ".join(f"/bets {g}" for g in GROUPS) + "."
 
 
@@ -933,6 +1099,27 @@ POS_SCHEMA = {
 }
 
 
+CLOSE_SCHEMA = {
+    "name": "position_close",
+    "description": ("Close one open position in " + POS_SHOWN + ", by its line number, when Casey says it was "
+                    "closed and at what price. The code works out the profit, so never work one out or pass one. "
+                    "It closes the whole position: if Casey closed only part, say that a partial close cannot be "
+                    "recorded yet and do not call it. Call it with no line to list the open positions and their "
+                    "line numbers, and do that first unless the line is already known from this chat. Never "
+                    "guess a line. It is the only way to close or reopen a position. " + QUOTE),
+    "parameters": {"type": "object", "properties": {
+        "line": {"type": "integer", "description": "The position's line in the file, as the list and "
+                                                   "position_add show it. Leave out to list the open positions."},
+        "close_price": _text("The price it was closed at, per share or unit, as Casey gave it. For a call or "
+                             "put, the premium per share as quoted, and 0 if it expired worthless."),
+        "closed": _text("The day it was closed, YYYY-MM-DD. Leave out for today."),
+        "action": {"type": "string", "enum": list(ACTIONS),
+                   "description": "Leave out to close. reopen undoes a close made by mistake, clearing the close "
+                                  "date, close price and profit. It takes the line only."},
+    }},
+}
+
+
 def register(ctx):
     def summary_handler(args, **kwargs):
         del kwargs
@@ -968,6 +1155,12 @@ def register(ctx):
         del kwargs
         return position_add(args)
     ctx.register_tool(name="position_add", toolset=TOOLSET, schema=POS_SCHEMA, handler=position_handler,
+                      default_platforms=("telegram",))
+
+    def close_handler(args, **kwargs):
+        del kwargs
+        return position_close(args)
+    ctx.register_tool(name="position_close", toolset=TOOLSET, schema=CLOSE_SCHEMA, handler=close_handler,
                       default_platforms=("telegram",))
 
     # Slash commands are called as handler(raw_args, **context) and their text is the reply

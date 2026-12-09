@@ -1,8 +1,8 @@
 """aa_research: the code-written parts of a reply, on Telegram and in scheduled runs.
 
-After a records tool (bets_summary, bet_add, bet_settle, holding_set, holdings_show or position_add, plugin aa_records), the
+After a records tool (bets_summary, bet_add, bet_settle, holding_set, holdings_show, position_add or position_close, plugin aa_records), the
 reply is the tool's own text, so no betting number or holding passes through the model
-(Phases 19, 20 and 22, Casey, 2026-12-07, and Phases 24, 27 and 28, 2026-12-08). Otherwise,
+(Phases 19, 20 and 22, Casey, 2026-12-07, and Phases 24, 27, 28 and 29, 2026-12-08). Otherwise,
 after web tools, the model's reply gets a
 code-written Sources footer. One plugin owns both, because Hermes v0.23.6
 runs only the first rewrite of a turn (run_held_transforms in
@@ -25,7 +25,7 @@ RECORDS_FAILED = "Could not work out the betting totals: "
 # Each records tool, and how its failure starts.
 RECORDS_TOOLS = {"bets_summary": RECORDS_FAILED, "bet_add": "Not recorded: ", "bet_settle": "Not settled: ",
                  "holding_set": "Holding not changed: ", "holdings_show": "Could not read the holdings: ",
-                 "position_add": "Position not recorded: "}
+                 "position_add": "Position not recorded: ", "position_close": "Position not closed: "}
 PLATFORMS = ("telegram", "cron")
 MAX_SOURCES = 10
 READ_LABEL = "Sources (pages the bot read):"

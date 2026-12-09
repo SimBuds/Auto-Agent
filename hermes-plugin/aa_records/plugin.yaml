@@ -1,6 +1,6 @@
 name: aa_records
 version: "1.0"
-description: "Casey's bets file, ~/records/sports-betting/bets.csv, read and written by code: bets_summary works out the record and totals and only reads, bet_add checks one bet and adds its row, and bet_settle sets the result of one open bet by its line. holding_set records, replaces or removes one holding in ~/records/finance/holdings.csv, and holdings_show lists that file and only reads. position_add adds one opened position to ~/records/finance/positions.csv. The slash commands /bets, /open and /holdings reply with the same text and no model. No network, and no other file is written."
+description: "Casey's bets file, ~/records/sports-betting/bets.csv, read and written by code: bets_summary works out the record and totals and only reads, bet_add checks one bet and adds its row, and bet_settle sets the result of one open bet by its line. holding_set records, replaces or removes one holding in ~/records/finance/holdings.csv, and holdings_show lists that file and only reads. position_add adds one opened position to ~/records/finance/positions.csv, and position_close closes or reopens one by its line with the profit worked out by code. The slash commands /bets, /open and /holdings reply with the same text and no model. No network, and no other file is written."
 provides_tools:
   - bets_summary
   - bet_add
@@ -8,3 +8,4 @@ provides_tools:
   - holding_set
   - holdings_show
   - position_add
+  - position_close

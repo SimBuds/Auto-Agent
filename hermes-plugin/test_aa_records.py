@@ -152,7 +152,7 @@ class TestRegister(Base):
         ctx = FakeCtx()
         self.p.register(ctx)
         self.assertEqual(list(ctx.tools), ["bets_summary", "bet_add", "bet_settle", "holding_set", "holdings_show",
-                                           "position_add"])
+                                           "position_add", "position_close"])
         hold = ctx.tools["holding_set"]["schema"]["parameters"]
         self.assertEqual(sorted(hold["required"]), ["amount", "asset", "held_at"])
         self.assertEqual(sorted(hold["properties"]), ["amount", "asset", "avg_cost", "held_at", "notes", "updated"])
@@ -940,7 +940,7 @@ class TestCommands(Base):
             self.assertFalse(cmd["args_hint"].strip().startswith("<"), name)
         self.assertEqual(self.ctx.commands["open"]["args_hint"], "")
         self.assertEqual(list(self.ctx.tools), ["bets_summary", "bet_add", "bet_settle", "holding_set", "holdings_show",
-                                           "position_add"])
+                                           "position_add", "position_close"])
 
     def test_bets_is_the_summary_text(self):
         self.write(bet(), bet(result="loss", sport="NFL"), OPEN)
@@ -1562,6 +1562,295 @@ class TestPositionAdd(Base):
         self.assertEqual(tool["schema"]["parameters"]["properties"]["type"]["enum"],
                          ["stock", "call", "put", "crypto"])
         out = json.loads(tool["handler"](pos(), task_id="t", session_id="s"))
+        self.assertTrue(out["success"], out)
+
+
+P_SHORT = "2026-12-05,Questrade,TSLA,stock,,,-10,400,open,,,,\n"
+P_CALL = "2026-12-05,Questrade,AAPL,call,200,2027-01-15,2,2.35,open,,,,\n"
+P_WRITTEN = "2026-12-05,Questrade,AAPL,call,200,2027-01-15,-2,0.40,open,,,,\n"
+P_PUT = "2026-12-05,Questrade,AAPL,put,150,2027-01-15,1,1.20,open,,,,\n"
+P_CRYPTO = "2026-12-05,Kraken,BTC,crypto,,,0.123,60000.10,open,,,,\n"
+P_CLOSED = "2026-12-05,Questrade,AAPL,stock,,,100,187.50,closed,2026-12-06,190,250.00,\n"
+P_OLD = "2026-12-01,Questrade,XYZ,long call,60,2027-01-15,1,2.00,open,,,,\n"
+
+
+class TestPositionClose(Base):
+    """Phase 29 (Casey, 2026-12-08): position_close closes the whole position on one line. The profit
+    is always worked out by code: (close - entry) x size, times 100 for a call or put. It can reopen a
+    closed position, and with no line it lists the open ones. Only the one line changes."""
+
+    put, got = TestPositionAdd.put, TestPositionAdd.got
+
+    def setUp(self):
+        super().setUp()
+        self.ppath = os.path.join(self.tmp.name, "finance", "positions.csv")
+
+    def close(self, **args):
+        return json.loads(self.p.position_close(args, today=TODAY))
+
+    def ok(self, **args):
+        out = self.close(**args)
+        self.assertTrue(out["success"], out)
+        self.assertEqual(out["instructions"], self.p.QUOTE)
+        return out["reply"]
+
+    def refused(self, *words, **args):
+        before = self.got() if os.path.exists(self.ppath) else None
+        out = self.close(**args)
+        self.assertFalse(out["success"], out)
+        self.assertNotIn("reply", out)
+        self.assertIn("not", out["instructions"])
+        for word in words:
+            self.assertIn(word, out["error"])
+        self.assertEqual(self.got() if os.path.exists(self.ppath) else None, before)
+        return out["error"]
+
+    def closed_row(self, row, close_price, profit, closed="2026-12-06"):
+        """The stored line after a close of one of the open rows above."""
+        self.put(POS_HEADER + "\n" + row)
+        reply = self.ok(line=2, close_price=close_price, closed=closed)
+        want = row.replace(",open,,,,", f",closed,{closed},{close_price},{profit},")
+        self.assertEqual(self.got(), POS_HEADER + "\n" + want)
+        return reply
+
+    def test_a_long_stock_closed_at_a_gain(self):
+        reply = self.closed_row(STOCK, "190", "250.00")
+        self.assertEqual(reply, f"Closed line 2 of {PSHOWN}:\n"
+                                "long 100 AAPL stock at Questrade, entry 187.50, opened 2026-12-05.\n"
+                                "Closed at 190 on 2026-12-06, profit +250.00.\n"
+                                "Worked out by code: (190 - 187.50) x 100.")
+
+    def test_a_long_stock_closed_at_a_loss(self):
+        self.assertIn("profit -750.00.", self.closed_row(STOCK, "180", "-750.00"))
+
+    def test_a_short_stock_loses_when_the_price_rises_and_gains_when_it_falls(self):
+        reply = self.closed_row(P_SHORT, "420", "-200.00")
+        self.assertIn("profit -200.00.", reply)
+        self.assertIn("(420 - 400) x -10.", reply)
+        self.assertIn("profit +155.00.", self.closed_row(P_SHORT, "384.50", "155.00"))
+
+    def test_a_long_call_is_times_100(self):
+        reply = self.closed_row(P_CALL, "3.10", "150.00")
+        self.assertEqual(reply.splitlines()[2:], ["Closed at 3.10 per share on 2026-12-06, profit +150.00.",
+                                                  "Worked out by code: (3.10 - 2.35) x 2 x 100."])
+
+    def test_a_written_call_gains_when_the_premium_falls(self):
+        self.assertIn("profit -30.00.", self.closed_row(P_WRITTEN, "0.55", "-30.00"))
+        reply = self.closed_row(P_WRITTEN, "0", "80.00")  # expired worthless
+        self.assertIn("profit +80.00.", reply)
+        self.assertIn("(0 - 0.40) x -2 x 100.", reply)
+
+    def test_a_put_is_times_100(self):
+        self.assertIn("profit -100.00.", self.closed_row(P_PUT, "0.20", "-100.00"))
+
+    def test_crypto_with_a_decimal_size_is_exact_and_never_rounded(self):
+        self.assertIn("profit +151.85088.", self.closed_row(P_CRYPTO, "61234.66", "151.85088"))
+
+    def test_closing_at_the_entry_price_is_zero_with_no_sign(self):
+        self.assertIn("profit 0.00.", self.closed_row(STOCK, "187.50", "0.00"))
+        self.assertIn("profit 0.00.", self.closed_row(P_SHORT, "400.0", "0.00"))
+
+    def test_a_whole_profit_keeps_two_decimals(self):
+        self.closed_row(P_SHORT.replace("-10", "-100"), "300", "10000.00")
+
+    def test_closed_left_out_is_today(self):
+        self.put(POS_HEADER + "\n" + STOCK.replace("2026-12-05", "2026-11-01"))
+        self.assertIn("on 2026-11-30,", self.ok(line=2, close_price="190"))
+        self.assertIn(",closed,2026-11-30,190,250.00,", self.got())
+
+    def test_a_closed_date_is_checked(self):
+        self.put(POS_HEADER + "\n" + STOCK)
+        self.refused("closed", "YYYY-MM-DD", line=2, close_price="190", closed="Dec 6")
+        self.refused("closed", "YYYY-MM-DD", line=2, close_price="190", closed="2026-02-30")
+        self.refused("2026-12-04", "before", "2026-12-05", line=2, close_price="190", closed="2026-12-04")
+        self.refused("before", line=2, close_price="190")  # today is before the opened date
+        self.ok(line=2, close_price="190", closed="2026-12-05")  # the same day is fine
+
+    def test_the_close_price_is_checked(self):
+        self.put(POS_HEADER + "\n" + STOCK)
+        self.refused("close_price is missing", line=2)
+        self.refused("close_price is missing", line=2, close_price=" ")
+        for bad in ("-1", "+190", "1,900", "1e3", "190 USD", "$190"):
+            self.refused("close_price", "plain number", line=2, close_price=bad, closed="2026-12-06")
+
+    def test_a_number_given_as_a_number_is_taken(self):
+        self.put(POS_HEADER + "\n" + STOCK)
+        self.assertIn("profit +250.00.", self.ok(line=2, close_price=190, closed="2026-12-06"))
+
+    def test_the_line_is_checked(self):
+        self.put(POS_HEADER + "\n" + STOCK + "\n" + P_CALL)
+        self.refused("line 1 is the header", line=1, close_price="1", closed="2026-12-06")
+        for n in (0, -2, 5, 99):
+            self.refused(f"no position on line {n}", line=n, close_price="1", closed="2026-12-06")
+        self.refused("no position on line 3", line=3, close_price="1", closed="2026-12-06")  # blank line
+        self.refused("not a whole number", line="2.5", close_price="1", closed="2026-12-06")
+        self.refused("not a whole number", line="two", close_price="1", closed="2026-12-06")
+
+    def test_an_already_closed_position_must_be_reopened_first(self):
+        self.put(POS_HEADER + "\n" + P_CLOSED)
+        self.refused("line 2", "already closed", "Reopen it first", line=2, close_price="195", closed="2026-12-07")
+
+    def test_a_reopen_clears_the_three_cells_and_says_what_it_was(self):
+        self.put(POS_HEADER + "\n" + P_CLOSED)
+        reply = self.ok(line=2, action="reopen")
+        self.assertEqual(self.got(), POS_HEADER + "\n" + STOCK)
+        self.assertEqual(reply, f"Reopened line 2 of {PSHOWN}:\n"
+                                "long 100 AAPL stock at Questrade, entry 187.50, opened 2026-12-05.\n"
+                                "It was closed at 190 on 2026-12-06, profit 250.00.")
+
+    def test_close_reopen_close_again(self):
+        self.put(POS_HEADER + "\n" + STOCK)
+        self.ok(line=2, close_price="190", closed="2026-12-06")
+        self.ok(line=2, action="Reopen")
+        self.ok(line=2, action="close", close_price="180", closed="2026-12-07")
+        self.assertEqual(self.got(), POS_HEADER + "\n" + STOCK.replace(",open,,,,", ",closed,2026-12-07,180,-750.00,"))
+
+    def test_a_reopen_that_makes_no_sense_is_refused(self):
+        self.put(POS_HEADER + "\n" + STOCK + P_CLOSED)
+        self.refused("line 2", "already open", line=2, action="reopen")
+        self.refused("reopen", "close_price", line=3, action="reopen", close_price="190")
+        self.refused("reopen", "closed", line=3, action="reopen", closed="2026-12-06")
+        self.refused("line is missing", action="reopen")
+
+    def test_an_unknown_action_is_refused(self):
+        self.put(POS_HEADER + "\n" + STOCK)
+        self.refused('action "delete"', "close", "reopen", line=2, action="delete", close_price="190")
+
+    def test_there_is_no_way_to_pass_a_profit_or_a_size(self):
+        self.put(POS_HEADER + "\n" + STOCK)
+        self.ok(line=2, close_price="190", closed="2026-12-06", profit="999", size="50")
+        self.assertIn(",100,187.50,closed,2026-12-06,190,250.00,", self.got())
+        ctx = FakeCtx()
+        self.p.register(ctx)
+        self.assertEqual(sorted(ctx.tools["position_close"]["schema"]["parameters"]["properties"]),
+                         ["action", "close_price", "closed", "line"])
+
+    def test_a_row_the_code_cannot_read_is_never_changed(self):
+        bad = {
+            P_OLD: 'type "long call"',
+            STOCK.replace(",100,", ",lots,"): 'size "lots"',
+            STOCK.replace(",100,", ",0,"): 'size "0"',
+            P_CALL.replace(",2,2.35", ",1.5,2.35"): "whole number of contracts",
+            STOCK.replace("187.50", "$187.50"): 'entry_price "$187.50"',
+            STOCK.replace(",open,", ",pending,"): 'status "pending"',
+            STOCK.replace(",open,", ",,"): 'status ""',
+            STOCK.replace("2026-12-05", "Dec 5"): 'opened "Dec 5"',
+            STOCK.replace("AAPL", ""): "no underlying",
+            STOCK.replace("Questrade", ""): "no account",
+            "2026-12-05,Questrade,AAPL,stock,100,187.50,open\n": "7 columns, not 13",
+        }
+        for row, why in bad.items():
+            self.put(POS_HEADER + "\n" + row)
+            self.refused("line 2 cannot be read", why, line=2, close_price="190", closed="2026-12-06")
+            self.refused("line 2 cannot be read", why, line=2, action="reopen")
+
+    def test_a_stored_type_or_status_in_capitals_is_read_and_kept_as_stored(self):
+        self.put(POS_HEADER + "\n" + P_CALL.replace(",call,", ", Call ,").replace(",open,", ",Open,"))
+        self.assertIn("profit +150.00.", self.ok(line=2, close_price="3.10", closed="2026-12-06"))
+        self.assertIn(", Call ,200,2027-01-15,2,2.35,closed,2026-12-06,3.10,150.00,", self.got())
+
+    def test_only_the_one_line_changes(self):
+        odd = (POS_HEADER + "\n" + P_OLD + " 2026-01-01 , Old ,X,stock,,,1,1,open,,,,\"a, b\"\n" + STOCK
+               + "short,row\n" + P_CLOSED.rstrip("\n"))
+        for newline in ("\n", "\r\n"):
+            self.put(odd, newline=newline)
+            self.ok(line=4, close_price="190", closed="2026-12-06")
+            self.assertEqual(self.got(), odd.replace(STOCK, P_CLOSED).replace("\n", newline))
+            self.put(odd, newline=newline)
+            self.ok(line=6, action="reopen")  # the last line, with no final newline
+            self.assertEqual(self.got(), (odd[:-len(P_CLOSED) + 1] + STOCK.rstrip("\n")).replace("\n", newline))
+
+    def test_a_note_with_a_comma_survives_a_close(self):
+        self.put(POS_HEADER + "\n" + STOCK.rstrip("\n") + '"swing, tax lot 2"\n')
+        self.ok(line=2, close_price="190", closed="2026-12-06")
+        self.assertEqual(self.got(), POS_HEADER + "\n" + P_CLOSED.rstrip("\n") + '"swing, tax lot 2"\n')
+
+    def test_the_file_mode_is_kept(self):
+        self.put(POS_HEADER + "\n" + STOCK)
+        os.chmod(self.ppath, 0o640)
+        self.ok(line=2, close_price="190", closed="2026-12-06")
+        self.assertEqual(os.stat(self.ppath).st_mode & 0o777, 0o640)
+
+    def test_a_file_that_cannot_be_trusted_is_refused(self):
+        self.refused("No positions file yet", PSHOWN, line=2, close_price="190")
+        self.refused("No positions file yet")
+        self.assertFalse(os.path.exists(os.path.dirname(self.ppath)))
+        self.put(POS_HEADER + "\n")
+        self.refused("no position on line 2", line=2, close_price="190")
+        self.put("a,b,c\n")
+        self.refused("header", PSHOWN, line=2, close_price="190")
+        self.put(POS_HEADER + "\n2026-12-05,Q,AAPL,stock,,,1,1,open,,,,\"a\nb\"\n")
+        self.refused("line break inside a cell", line=2, close_price="190")
+        with open(self.ppath, "wb") as f:
+            f.write(b"\xff\xfe\n")
+        self.refused("UTF-8", line=2, close_price="190")
+
+    def test_a_write_failure_leaves_the_old_file_and_no_temp_file(self):
+        self.put(POS_HEADER + "\n" + STOCK)
+        real = os.replace
+
+        def broken(*a, **k):
+            raise OSError(28, "No space left on device")
+        self.p.os.replace = broken
+        try:
+            self.refused("Could not write", PSHOWN, line=2, close_price="190", closed="2026-12-06")
+        finally:
+            self.p.os.replace = real
+        self.assertEqual(os.listdir(os.path.dirname(self.ppath)), ["positions.csv"])
+
+    def test_no_line_lists_the_open_positions_and_changes_nothing(self):
+        text = POS_HEADER + "\n" + STOCK + P_CLOSED + P_WRITTEN + "\n" + P_CRYPTO
+        self.put(text)
+        self.assertEqual(self.ok(), f"Open positions in {PSHOWN}:\n"
+                         "  line 2: long 100 AAPL stock at Questrade, entry 187.50, opened 2026-12-05.\n"
+                         "  line 4: short 2 AAPL call 200 expiring 2027-01-15 at Questrade, entry 0.40 per share, "
+                         "opened 2026-12-05.\n"
+                         "  line 6: long 0.123 BTC crypto at Kraken, entry 60000.10, opened 2026-12-05.\n"
+                         "3 open positions.")
+        self.assertEqual(self.got(), text)
+        self.assertEqual(self.ok(line=""), self.ok())
+        self.put(POS_HEADER + "\n" + STOCK)
+        self.assertTrue(self.ok().endswith("\n1 open position."))
+
+    def test_the_list_with_none_open(self):
+        for text in (POS_HEADER + "\n", POS_HEADER + "\n" + P_CLOSED):
+            self.put(text)
+            self.assertEqual(self.ok(), f"No open positions in {PSHOWN}.")
+
+    def test_the_list_names_rows_it_cannot_read(self):
+        self.put(POS_HEADER + "\n" + P_OLD + STOCK + "short,row\n")
+        self.assertEqual(self.ok(), f"Open positions in {PSHOWN}:\n"
+                         "  line 3: long 100 AAPL stock at Questrade, entry 187.50, opened 2026-12-05.\n"
+                         "1 open position.\n"
+                         "Left out, because the code cannot read them:\n"
+                         '  line 2: the type "long call" is not one of stock, call, put, crypto.\n'
+                         "  line 4: it has 2 columns, not 13.")
+        self.put(POS_HEADER + "\n" + P_OLD)
+        self.assertEqual(self.ok(), f"No open positions in {PSHOWN} could be read.\n"
+                         "Left out, because the code cannot read them:\n"
+                         '  line 2: the type "long call" is not one of stock, call, put, crypto.')
+
+    def test_numbers_too_long_to_multiply_exactly_are_refused(self):
+        self.put(POS_HEADER + "\n" + P_CRYPTO.replace("0.123", "0." + "1" * 40))
+        self.refused("too long", "exactly", line=2, close_price="61234." + "6" * 40, closed="2026-12-06")
+
+    def test_the_bets_and_holdings_files_are_untouched(self):
+        self.write(bet())
+        self.put(POS_HEADER + "\n" + STOCK)
+        self.ok(line=2, close_price="190", closed="2026-12-06")
+        self.assertEqual(sorted(os.listdir(self.tmp.name)), ["finance", "sports-betting"])
+        self.assertEqual(os.listdir(os.path.join(self.tmp.name, "finance")), ["positions.csv"])
+
+    def test_the_tool_is_registered_on_telegram_only_and_takes_any_context(self):
+        ctx = FakeCtx()
+        self.p.register(ctx)
+        tool = ctx.tools["position_close"]
+        self.assertEqual(tool["default_platforms"], ("telegram",))
+        self.assertEqual(tool["toolset"], "aa_records")
+        self.assertNotIn("required", tool["schema"]["parameters"])
+        self.assertEqual(tool["schema"]["parameters"]["properties"]["action"]["enum"], ["close", "reopen"])
+        self.put(POS_HEADER + "\n" + STOCK)
+        out = json.loads(tool["handler"]({}, task_id="t", session_id="s"))
         self.assertTrue(out["success"], out)
 
 

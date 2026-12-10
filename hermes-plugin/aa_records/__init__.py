@@ -13,6 +13,11 @@ Casey 2026-12-08). holdings_show and /holdings list that file by code and
 only read (Phase 27). position_add records one opened position in
 ~/records/finance/positions.csv: a stock, call, put or crypto position, with a
 negative size for a short or a written option, added as one row (Phase 28).
+position_close closes or reopens one by its line, with the profit worked out
+by code (Phase 29). positions_show and /positions list that file by code and
+only read: open rows, closed rows whose stored profit the code can confirm,
+and closed profit per account, never across accounts, because the file has no
+currency column (Phase 30, Casey 2026-12-10).
 Rules (Casey, 2026-12-07, Auto-Agent IMPLEMENT.md Phase 18):
 - Odds are American: a whole number, +100 or more, or -100 or less.
 - Money is exact decimal. Calculated profit and shown figures are rounded to
@@ -963,6 +968,91 @@ def position_close(params, today=None):
     return json.dumps({"success": True, "reply": reply, "instructions": QUOTE})
 
 
+def closed_reason(row):
+    """Why a closed row of list_positions() cannot be counted, or None when the code has checked
+    its close price, closed date and stored profit."""
+    if not PLAIN_NUMBER.match(row["close_price"]):
+        return f'it is closed but the close_price "{row["close_price"]}" is not a plain number'
+    if not _is_date(row["closed"]):
+        return f'it is closed but the closed "{row["closed"]}" is not a date written as YYYY-MM-DD'
+    if row["closed"] < row["opened"]:
+        return f"the closed date {row['closed']} is before the opened date {row['opened']}"
+    if not SIGNED_NUMBER.match(row["profit"]):
+        return f'it is closed but the profit "{row["profit"]}" is not a plain number'
+    try:
+        profit = position_profit(row, row["close_price"])
+    except RowError as e:
+        return str(e)
+    if Decimal(row["profit"]) != profit:
+        return (f"the stored profit {row['profit']} is not the {_exact(_trim(profit))} the code works out: "
+                f"({row['close_price']} - {row['entry_price']}) x {row['size']}"
+                f"{' x ' + str(CONTRACT_SHARES) if row['type'] in OPTIONS else ''}")
+    return None
+
+
+def _plus(d):
+    return ("+" if d > 0 else "") + _exact(_trim(d))
+
+
+def format_positions(rows, skipped):
+    """The whole positions_show reply. Profit is added per account as exact decimals, and never
+    across accounts: the file has no currency column (Casey, 2026-12-10)."""
+    open_rows = [(line, row) for line, row in rows if row["status"] == "open"]
+    closed_rows, skipped = [], list(skipped)
+    for line, row in rows:
+        if row["status"] == "closed":
+            why = closed_reason(row)
+            if why:
+                skipped.append((line, why))
+            else:
+                closed_rows.append((line, row, position_profit(row, row["close_price"])))
+    if not open_rows and not closed_rows:
+        out = [f"No positions in {POS_SHOWN}" + (" could be read or checked." if skipped else ".")]
+    else:
+        out = [f"Positions from {POS_SHOWN}, listed by code."]
+        if open_rows:
+            out += ["Open:"] + [f"  line {line}: {_position_shown(row)}" for line, row in open_rows]
+            out.append(f"{len(open_rows)} open position{'' if len(open_rows) == 1 else 's'}.")
+        else:
+            out.append("Open: none.")
+    if closed_rows:
+        out.append("Closed:")
+        accounts = {}
+        for line, row, profit in closed_rows:
+            per_share = " per share" if row["type"] in OPTIONS else ""
+            out.append(f"  line {line}: {_position_shown(row)} Closed at {row['close_price']}{per_share} on "
+                       f"{row['closed']}, profit {_plus(profit)}.")
+            account = accounts.setdefault(row["account"].casefold(), {"name": row["account"], "sum": Decimal("0"),
+                                                                      "lines": []})
+            account["sum"] += profit
+            account["lines"].append(line)
+        out.append(f"{len(closed_rows)} closed position{'' if len(closed_rows) == 1 else 's'}.")
+        out.append("Closed profit by account, added by code. Accounts are not added together:")
+        out += [f"  {a['name']} {_plus(a['sum'])} on {_lines(a['lines'])}." for a in accounts.values()]
+    if skipped:
+        out.append("Left out, because the code cannot read or check them:")
+        out += [f"  line {line}: {why}." for line, why in sorted(skipped)]
+    return "\n".join(out)
+
+
+def positions_show(params=None):
+    """One positions_show call to a JSON string. Reads only. Never raises for a bad file."""
+    del params
+    try:
+        reply = format_positions(*list_positions(read_positions(positions_path())[1]))
+    except RecordsError as e:
+        return json.dumps({"success": False, "error": str(e).rstrip(".") + ".",
+                           "instructions": "Tell the user this plainly. Do not list any position yourself, and "
+                                           "do not work out a profit yourself."})
+    return json.dumps({"success": True, "reply": reply, "instructions": QUOTE})
+
+
+def command_positions(raw_args=""):
+    """/positions: the positions_show text. Reads only."""
+    del raw_args
+    return _plain(positions_show())
+
+
 BETS_USAGE = "Usage: /bets, or " + ", ".join(f"/bets {g}" for g in GROUPS) + "."
 
 
@@ -1120,6 +1210,17 @@ CLOSE_SCHEMA = {
 }
 
 
+POS_SHOW_SCHEMA = {
+    "name": "positions_show",
+    "description": ("Casey's positions, from " + POS_SHOWN + ", listed by code: the open ones, the closed ones "
+                    "with their profit, the closed profit added up for each account, and any row left out with "
+                    "the reason. Read-only. Use it for every question about open or closed positions, profit or "
+                    "loss on positions, and position totals, and never read that file with the file tools. It "
+                    "gives no current price or value, and no total across accounts. " + QUOTE),
+    "parameters": {"type": "object", "properties": {}},
+}
+
+
 def register(ctx):
     def summary_handler(args, **kwargs):
         del kwargs
@@ -1163,6 +1264,12 @@ def register(ctx):
     ctx.register_tool(name="position_close", toolset=TOOLSET, schema=CLOSE_SCHEMA, handler=close_handler,
                       default_platforms=("telegram",))
 
+    def positions_handler(args, **kwargs):
+        del kwargs
+        return positions_show(args)
+    ctx.register_tool(name="positions_show", toolset=TOOLSET, schema=POS_SHOW_SCHEMA, handler=positions_handler,
+                      default_platforms=("telegram",))
+
     # Slash commands are called as handler(raw_args, **context) and their text is the reply
     # (hermes_cli/plugin_command_dispatch.py at v0.23.6). A hint that starts with "<" would
     # keep a command out of Telegram's menu.
@@ -1181,3 +1288,8 @@ def register(ctx):
         del raw_args, kwargs
         return command_holdings()
     ctx.register_command("holdings", on_holdings, description="What you hold, from your records. No AI.")
+
+    def on_positions(raw_args="", **kwargs):
+        del raw_args, kwargs
+        return command_positions()
+    ctx.register_command("positions", on_positions, description="Open and closed positions, with profit. No AI.")

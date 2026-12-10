@@ -152,11 +152,12 @@ class TestRegister(Base):
         ctx = FakeCtx()
         self.p.register(ctx)
         self.assertEqual(list(ctx.tools), ["bets_summary", "bet_add", "bet_settle", "holding_set", "holdings_show",
-                                           "position_add", "position_close"])
+                                           "position_add", "position_close", "positions_show"])
         hold = ctx.tools["holding_set"]["schema"]["parameters"]
         self.assertEqual(sorted(hold["required"]), ["amount", "asset", "held_at"])
         self.assertEqual(sorted(hold["properties"]), ["amount", "asset", "avg_cost", "held_at", "notes", "updated"])
         self.assertEqual(ctx.tools["holdings_show"]["schema"]["parameters"], {"type": "object", "properties": {}})
+        self.assertEqual(ctx.tools["positions_show"]["schema"]["parameters"], {"type": "object", "properties": {}})
         st = ctx.tools["bet_settle"]["schema"]["parameters"]
         self.assertEqual(sorted(st["properties"]), ["line", "profit", "result"])
         self.assertEqual(st["properties"]["result"]["enum"], ["win", "loss", "push", "void", "open"])
@@ -931,8 +932,9 @@ class TestCommands(Base):
         return out
 
     def test_two_commands_that_can_show_in_the_menu(self):
-        self.assertEqual(sorted(self.ctx.commands), ["bets", "holdings", "open"])
+        self.assertEqual(sorted(self.ctx.commands), ["bets", "holdings", "open", "positions"])
         self.assertEqual(self.ctx.commands["holdings"]["args_hint"], "")
+        self.assertEqual(self.ctx.commands["positions"]["args_hint"], "")
         for name, cmd in self.ctx.commands.items():
             self.assertTrue(cmd["description"].strip(), name)
             self.assertLessEqual(len(cmd["description"]), 60)
@@ -940,7 +942,7 @@ class TestCommands(Base):
             self.assertFalse(cmd["args_hint"].strip().startswith("<"), name)
         self.assertEqual(self.ctx.commands["open"]["args_hint"], "")
         self.assertEqual(list(self.ctx.tools), ["bets_summary", "bet_add", "bet_settle", "holding_set", "holdings_show",
-                                           "position_add", "position_close"])
+                                           "position_add", "position_close", "positions_show"])
 
     def test_bets_is_the_summary_text(self):
         self.write(bet(), bet(result="loss", sport="NFL"), OPEN)
@@ -1852,6 +1854,232 @@ class TestPositionClose(Base):
         self.put(POS_HEADER + "\n" + STOCK)
         out = json.loads(tool["handler"]({}, task_id="t", session_id="s"))
         self.assertTrue(out["success"], out)
+
+
+def closed(row, close_price, profit, day="2026-12-06"):
+    """One of the open rows above as a closed row."""
+    return row.replace(",open,,,,", f",closed,{day},{close_price},{profit},")
+
+
+L_STOCK = "long 100 AAPL stock at Questrade, entry 187.50, opened 2026-12-05."
+BY_ACCOUNT = "Closed profit by account, added by code. Accounts are not added together:"
+LEFT_OUT = "Left out, because the code cannot read or check them:"
+
+
+class TestPositionsShow(Base):
+    """Phase 30 (Casey, 2026-12-10): positions_show lists open and closed positions by code and only
+    reads. Closed profit is totalled per account and never across accounts. A closed row counts only
+    when its stored profit is the code's own (close - entry) x size, times 100 for a call or put."""
+
+    put, got = TestPositionAdd.put, TestPositionAdd.got
+
+    def setUp(self):
+        super().setUp()
+        self.ppath = os.path.join(self.tmp.name, "finance", "positions.csv")
+
+    def show(self, *rows):
+        if rows:
+            self.put(POS_HEADER + "\n" + "".join(rows))
+        out = json.loads(self.p.positions_show({}))
+        self.assertTrue(out["success"], out)
+        self.assertEqual(out["instructions"], self.p.QUOTE)
+        return out["reply"]
+
+    def fails(self, *words):
+        out = json.loads(self.p.positions_show({}))
+        self.assertFalse(out["success"], out)
+        self.assertNotIn("reply", out)
+        self.assertIn("Do not list any position yourself", out["instructions"])
+        for word in words:
+            self.assertIn(word, out["error"])
+        return out["error"]
+
+    def left_out(self, row, reason):
+        """A closed row that cannot be counted is listed with its reason and is in no total."""
+        self.assertEqual(self.show(row), f"No positions in {PSHOWN} could be read or checked.\n"
+                                         f"{LEFT_OUT}\n  line 2: {reason}.")
+
+    def test_one_open_row(self):
+        self.assertEqual(self.show(STOCK), f"Positions from {PSHOWN}, listed by code.\n"
+                                           f"Open:\n  line 2: {L_STOCK}\n1 open position.")
+
+    def test_open_rows_in_file_order_with_sign_and_per_share(self):
+        self.assertEqual(self.show(STOCK, "\n", P_SHORT, P_WRITTEN, P_PUT, P_CRYPTO),
+                         f"Positions from {PSHOWN}, listed by code.\nOpen:\n"
+                         f"  line 2: {L_STOCK}\n"
+                         "  line 4: short 10 TSLA stock at Questrade, entry 400, opened 2026-12-05.\n"
+                         "  line 5: short 2 AAPL call 200 expiring 2027-01-15 at Questrade, entry 0.40 per share, "
+                         "opened 2026-12-05.\n"
+                         "  line 6: long 1 AAPL put 150 expiring 2027-01-15 at Questrade, entry 1.20 per share, "
+                         "opened 2026-12-05.\n"
+                         "  line 7: long 0.123 BTC crypto at Kraken, entry 60000.10, opened 2026-12-05.\n"
+                         "5 open positions.")
+
+    def test_one_closed_row_gets_its_accounts_total(self):
+        self.assertEqual(self.show(P_CLOSED), f"Positions from {PSHOWN}, listed by code.\n"
+                         "Open: none.\n"
+                         f"Closed:\n  line 2: {L_STOCK} Closed at 190 on 2026-12-06, profit +250.00.\n"
+                         "1 closed position.\n"
+                         f"{BY_ACCOUNT}\n  Questrade +250.00 on line 2.")
+
+    def test_open_and_closed_mixed(self):
+        self.assertEqual(self.show(P_CLOSED, STOCK), f"Positions from {PSHOWN}, listed by code.\n"
+                         f"Open:\n  line 3: {L_STOCK}\n1 open position.\n"
+                         f"Closed:\n  line 2: {L_STOCK} Closed at 190 on 2026-12-06, profit +250.00.\n"
+                         "1 closed position.\n"
+                         f"{BY_ACCOUNT}\n  Questrade +250.00 on line 2.")
+
+    def test_only_open_rows_have_no_closed_section_and_no_totals(self):
+        reply = self.show(STOCK, P_CRYPTO)
+        self.assertNotIn("Closed", reply)
+        self.assertNotIn("profit", reply)
+
+    def test_a_gain_and_a_loss_in_one_account_are_summed(self):
+        reply = self.show(P_CLOSED, closed(P_SHORT, "410", "-100.00"), closed(P_WRITTEN, "0", "80.00"))
+        self.assertIn("  line 3: short 10 TSLA stock at Questrade, entry 400, opened 2026-12-05. "
+                      "Closed at 410 on 2026-12-06, profit -100.00.\n", reply)
+        self.assertIn("entry 0.40 per share, opened 2026-12-05. Closed at 0 per share on 2026-12-06, "
+                      "profit +80.00.\n", reply)
+        self.assertTrue(reply.endswith(f"3 closed positions.\n{BY_ACCOUNT}\n  Questrade +230.00 on lines 2, 3, 4."),
+                        reply)
+
+    def test_options_count_100_shares_a_contract(self):
+        reply = self.show(closed(P_CALL, "3.35", "200.00"), closed(P_PUT, "0.20", "-100.00"))
+        self.assertTrue(reply.endswith("  Questrade +100.00 on lines 2, 3."), reply)
+
+    def test_two_accounts_get_two_totals_and_no_grand_total(self):
+        reply = self.show(P_CLOSED, closed(P_CRYPTO, "61234.56", "151.83858"))
+        self.assertTrue(reply.endswith(f"{BY_ACCOUNT}\n  Questrade +250.00 on line 2.\n"
+                                       "  Kraken +151.83858 on line 3."), reply)
+        self.assertNotIn("401.83858", reply)
+
+    def test_totals_are_exact_decimals_never_floats(self):
+        tiny = "2026-12-05,Kraken,BTC,crypto,,,1,1,open,,,,\n"
+        reply = self.show(closed(tiny, "1.1", "0.10"), closed(tiny, "1.2", "0.20"),
+                          closed(tiny, "1.0000000000000000001", "0.0000000000000000001"))
+        self.assertTrue(reply.endswith("  Kraken +0.3000000000000000001 on lines 2, 3, 4."), reply)
+
+    def test_account_case_is_ignored_and_shown_as_first_written(self):
+        reply = self.show(P_CLOSED.replace("Questrade", "questrade TFSA"),
+                          closed(P_SHORT, "410", "-100.00").replace("Questrade", " Questrade tfsa "))
+        self.assertTrue(reply.endswith(f"{BY_ACCOUNT}\n  questrade TFSA +150.00 on lines 2, 3."), reply)
+
+    def test_a_net_zero_total_and_a_zero_profit_have_no_sign(self):
+        reply = self.show(P_CLOSED, closed(P_SHORT, "425", "-250.00"), closed(P_CRYPTO, "60000.10", "0.00"))
+        self.assertIn("Closed at 60000.10 on 2026-12-06, profit 0.00.\n", reply)
+        self.assertTrue(reply.endswith("  Questrade 0.00 on lines 2, 3.\n  Kraken 0.00 on line 4."), reply)
+
+    def test_a_stored_profit_written_another_way_is_the_same_number(self):
+        for stored in ("250", "250.0", "250.000"):
+            reply = self.show(closed(STOCK, "190", stored))
+            self.assertIn("profit +250.00.\n", reply)
+            self.assertTrue(reply.endswith("  Questrade +250.00 on line 2."), reply)
+
+    def test_a_closed_row_the_code_cannot_check_is_left_out(self):
+        self.left_out(closed(STOCK, "", "250.00"), 'it is closed but the close_price "" is not a plain number')
+        self.left_out(closed(STOCK, "about 190", "250.00"),
+                      'it is closed but the close_price "about 190" is not a plain number')
+        self.left_out(closed(STOCK, "-190", "250.00"), 'it is closed but the close_price "-190" is not a plain number')
+        self.left_out(closed(STOCK, "190", "250.00", day=""),
+                      'it is closed but the closed "" is not a date written as YYYY-MM-DD')
+        self.left_out(closed(STOCK, "190", "250.00", day="2026-02-30"),
+                      'it is closed but the closed "2026-02-30" is not a date written as YYYY-MM-DD')
+        self.left_out(closed(STOCK, "190", "250.00", day="2026-12-04"),
+                      "the closed date 2026-12-04 is before the opened date 2026-12-05")
+        self.left_out(closed(STOCK, "190", ""), 'it is closed but the profit "" is not a plain number')
+        self.left_out(closed(STOCK, "190", "+250"), 'it is closed but the profit "+250" is not a plain number')
+        self.left_out(closed(STOCK, "190", "a lot"), 'it is closed but the profit "a lot" is not a plain number')
+
+    def test_a_stored_profit_that_differs_from_the_codes_is_left_out_with_both(self):
+        self.left_out(closed(STOCK, "190", "240.05"),
+                      "the stored profit 240.05 is not the 250.00 the code works out: (190 - 187.50) x 100")
+        self.left_out(closed(P_WRITTEN, "0", "-80.00"),
+                      "the stored profit -80.00 is not the 80.00 the code works out: (0 - 0.40) x -2 x 100")
+
+    def test_a_left_out_closed_row_is_in_no_total(self):
+        reply = self.show(P_CLOSED, closed(P_SHORT, "410", "-90"), STOCK)
+        self.assertTrue(reply.endswith(
+            f"1 closed position.\n{BY_ACCOUNT}\n  Questrade +250.00 on line 2.\n{LEFT_OUT}\n"
+            "  line 3: the stored profit -90 is not the -100.00 the code works out: (410 - 400) x -10."), reply)
+
+    def test_rows_the_code_cannot_read_are_left_out_in_line_order(self):
+        reply = self.show(P_OLD, STOCK, "short,row\n", closed(STOCK, "190", "1"),
+                          STOCK.replace(",100,", ",lots,"), STOCK.replace("187.50", "cheap"),
+                          STOCK.replace(",open,", ",held,"), STOCK.replace("2026-12-05", "Dec 5"))
+        self.assertEqual(reply, f"Positions from {PSHOWN}, listed by code.\n"
+                         f"Open:\n  line 3: {L_STOCK}\n1 open position.\n{LEFT_OUT}\n"
+                         '  line 2: the type "long call" is not one of stock, call, put, crypto.\n'
+                         "  line 4: it has 2 columns, not 13.\n"
+                         "  line 5: the stored profit 1 is not the 250.00 the code works out: (190 - 187.50) x 100.\n"
+                         '  line 6: the size "lots" is not a number other than 0.\n'
+                         '  line 7: the entry_price "cheap" is not a plain number.\n'
+                         '  line 8: the status "held" is not open or closed.\n'
+                         '  line 9: the opened "Dec 5" is not a date written as YYYY-MM-DD.')
+
+    def test_no_file(self):
+        self.assertEqual(self.fails(), f"No positions file yet ({PSHOWN}).")
+        self.assertFalse(os.path.exists(os.path.dirname(self.ppath)))
+
+    def test_header_only(self):
+        for text in (POS_HEADER, POS_HEADER + "\n", POS_HEADER + "\n\n ,,\n"):
+            self.put(text)
+            self.assertEqual(self.show(), f"No positions in {PSHOWN}.")
+
+    def test_a_wrong_header_a_cell_line_break_and_bad_bytes_fail(self):
+        self.put("opened,account\n2026-12-01,Questrade\n")
+        self.fails("expected header")
+        self.put(POS_HEADER + "\n" + STOCK.replace(",,,,\n", ',,,,"two\nlines"\n'))
+        self.fails("line break")
+        with open(self.ppath, "wb") as f:
+            f.write(POS_HEADER.encode() + b"\n" + STOCK.encode().replace(b"AAPL", b"\xff\xfe"))
+        self.fails("UTF-8")
+
+    def test_a_read_changes_nothing(self):
+        self.put(POS_HEADER + "\n" + STOCK + P_CLOSED.rstrip("\n"), newline="\r\n")
+        before, mtime = self.got(), os.path.getmtime(self.ppath)
+        self.assertIn("\r\n", before)
+        self.show()
+        self.p.command_positions("")
+        self.assertEqual(self.got(), before)
+        self.assertEqual(os.path.getmtime(self.ppath), mtime)
+        self.assertEqual(os.listdir(os.path.dirname(self.ppath)), ["positions.csv"])
+
+    def test_arguments_are_ignored_and_none_is_fine(self):
+        self.put(POS_HEADER + "\n" + STOCK)
+        for args in (None, {}, {"account": "Kraken"}):
+            self.assertIn(f"line 2: {L_STOCK}", json.loads(self.p.positions_show(args))["reply"])
+
+    def test_the_command_is_the_tool_text_and_ignores_extra_words(self):
+        ctx = FakeCtx()
+        self.p.register(ctx)
+        run = ctx.commands["positions"]["handler"]
+        want = self.show(STOCK, P_CLOSED)
+        self.assertEqual(run("", platform="telegram", session_id="s"), want)
+        self.assertEqual(run("open only"), want)
+        self.assertEqual(run(), want)
+        self.assertEqual(run(None), want)
+
+    def test_the_command_gives_one_plain_sentence_on_a_failure(self):
+        ctx = FakeCtx()
+        self.p.register(ctx)
+        self.assertEqual(ctx.commands["positions"]["handler"](""), f"No positions file yet ({PSHOWN}).")
+        self.put("a,b\n")
+        out = ctx.commands["positions"]["handler"]("")
+        self.assertIn("header", out)
+        self.assertNotIn("{", out)
+        self.assertNotIn("\n", out)
+
+    def test_the_tool_handler_takes_any_context(self):
+        ctx = FakeCtx()
+        self.p.register(ctx)
+        self.put(POS_HEADER + "\n" + STOCK)
+        out = ctx.tools["positions_show"]["handler"]({}, task_id="t", session_id="s")
+        self.assertIn(f"line 2: {L_STOCK}", json.loads(out)["reply"])
+
+    def test_the_open_list_of_position_close_is_unchanged(self):
+        self.put(POS_HEADER + "\n" + STOCK + closed(STOCK, "190", "1"))
+        self.assertEqual(json.loads(self.p.position_close({}))["reply"],
+                         f"Open positions in {PSHOWN}:\n  line 2: {L_STOCK}\n1 open position.")
 
 
 if __name__ == "__main__":

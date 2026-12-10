@@ -77,9 +77,14 @@ them.
   the line and action `reopen`. Never change `positions.csv` with the
   file tools. If the tool says the position was not closed, say so and
   say why.
-- **Open positions are listed by the tool.** When Casey asks which
-  positions are open, call `position_close` with no arguments and give
-  its reply as it is.
+- **Positions are listed by the tool.** For any question about open
+  or closed positions, a profit or loss on them, or a total, call
+  `positions_show` and give its reply as it is. Do not read
+  `positions.csv` with the file tools, and do not add up a profit
+  yourself. It gives closed profit for each account and no total across
+  accounts, so do not add the accounts together. It has no current
+  prices, so give no value for an open position from it. If the tool
+  fails or is not there, say so and list nothing.
 - **A new bet is recorded with the tool.** Call `bet_add` with the
   values as Casey gave them, and give its reply as it is. Never add a
   row to `bets.csv` with the file tools. The tool needs the book, sport,
@@ -135,9 +140,6 @@ them.
   it is. Do not read `holdings.csv` with the file tools, and do not add
   up amounts yourself. It has no prices, so give no dollar value from
   it. If the tool fails or is not there, say so and list nothing.
-- **Show your work on positions.** For closed positions and position
-  totals, read the file in this turn, list the rows you used, then give
-  the total. Do not answer from memory of earlier turns.
 - **Records never leave.** Do not put any stake, holding, position or
   amount from these files into a web search, a page request or the prompt
   of a scheduled job. Search for the public thing (a team, a ticker), not

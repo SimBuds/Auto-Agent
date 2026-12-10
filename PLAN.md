@@ -493,7 +493,29 @@ Most of this comes from the VM test.
   exact decimal with no rounding, and numbers too long to multiply
   exactly are refused. Fees are not in it, which is the cost of having
   no stated profit. A row the code cannot read is refused and named,
-  never repaired. Not yet tried live.
+  never repaired.
+  Live result (2026-12-10): ten test shares closed at 55 from 50 gave
+  +50.00, and one sold call at 1.50 that expired worthless gave +150.00,
+  each with its sum shown. A reopen cleared the close. The file gained
+  the two test lines and no earlier byte changed. The model found the
+  right line each time without being given it.
+- Positions are read by code (2026-12-10). `positions_show` takes no
+  arguments and lists the open rows, then the closed rows, then closed
+  profit for each account. Casey's rule: totals are per account and
+  never across accounts, because the file has no currency column. A
+  closed row is counted only when the code can confirm it: a plain
+  close price, a real closed date not before the opened date, and a
+  stored profit equal to the code's own product. A row that fails is
+  listed with its reason and is in no total, so a hand-edited profit
+  drops out of the totals until the file has a fees column. No value is
+  given for an open position, because the file holds no current price.
+  `/positions` is the same text with no model. With this tool the model
+  no longer reads `positions.csv` itself, which was the last use of the
+  `file` toolset for positions.
+  Live result (2026-12-10): `/positions` and "Show my positions" gave
+  the same text word for word. The Questrade total read +200.00 after
+  two closes and +50.00 after one was reopened. A row from before
+  `position_add` with the type "long call" was listed as left out.
 - `/bets` and `/open` are plugin slash commands (2026-12-07). In
   v0.23.6 `ctx.register_command` takes a handler called as
   `handler(raw_args, **context)`, and its text is the reply with no
@@ -674,7 +696,7 @@ confirmed again as Roadmap phases 3 and 5 run.
 | `~/.config/systemd/user/`, `/var/lib/systemd/linger/hermes` | The gateway service and start at boot | Rolled back | Lost. README Telegram step 4 |
 | `~/.hermes/plugins/aa_guard/` | The cron guard and offline reply | Rolled back, and so is `cronjob` in Telegram's toolsets | Lost. README Telegram step 5, guard before tool |
 | `~/.hermes/plugins/aa_research/` | The Sources footer, the records reply and the odds collector | Rolled back | Lost. README Telegram steps 8 and 9 |
-| `~/.hermes/plugins/aa_records/` | The `bets_summary`, `bet_add`, `bet_settle`, `holding_set`, `holdings_show`, `position_add` and `position_close` tools, and the `/bets`, `/open` and `/holdings` commands | Rolled back, and so is `aa_records` in Telegram's toolsets | Lost. README Telegram step 10 |
+| `~/.hermes/plugins/aa_records/` | The `bets_summary`, `bet_add`, `bet_settle`, `holding_set`, `holdings_show`, `position_add`, `position_close` and `positions_show` tools, and the `/bets`, `/open`, `/holdings` and `/positions` commands | Rolled back, and so is `aa_records` in Telegram's toolsets | Lost. README Telegram step 10 |
 | `~/.cache/auto-agent/odds/` | Cached odds answers and the last known credits left | Rolled back | Lost. Answers are fetched again. With `quota.json` gone the floor is not applied until the next answer that reports the credits left |
 | `~/.hermes/SOUL.md` | The installer's persona plus the standing rules | Rolled back to the snapshot's copy | Lost. README Telegram step 6 appends `hermes-config/SOUL.md` again |
 | `~/records/sports-betting/`, `~/records/finance/` | Casey's bets, holdings and positions, written by the bot | Rolled back | Lost. Copy them to the PC first with README, *Backing up the records*, and copy them back after. Nothing does this on a schedule |

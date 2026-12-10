@@ -453,6 +453,16 @@ class TestRecordsReply(Base):
         self.remember("bet_settle", summary("Settled line 2"))
         self.assertEqual(self.final("ok"), "Open bets in records/sports-betting/bets.csv:\n  line 2: x\n\nSettled line 2")
 
+    def test_the_positions_list_is_the_whole_reply(self):
+        self.remember("positions_show", summary("Positions from records/finance/positions.csv, listed by code."))
+        self.assertEqual(self.final("You made about $400."),
+                         "Positions from records/finance/positions.csv, listed by code.")
+
+    def test_positions_that_could_not_be_read_say_so(self):
+        self.remember("positions_show", summary(error="No positions file yet (records/finance/positions.csv)."))
+        self.assertEqual(self.final("You have no positions."),
+                         "Could not read the positions: No positions file yet (records/finance/positions.csv).")
+
     def test_records_text_helper_is_pure(self):
         self.assertEqual(self.p.records_text(summary("overall")), (True, "overall"))
         self.assertEqual(self.p.records_text(json.dumps({"error": "x"})),

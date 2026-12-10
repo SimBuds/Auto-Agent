@@ -76,17 +76,38 @@ class TestFooter(Base):
         self.assertEqual(self.final("Paris is the capital."),
                          f"Paris is the capital.\n\n{SEARCHED}\nhttps://example.com/a\nhttps://example.com/b")
 
-    def test_pages_read_win_over_search_results(self):
+    def test_pages_read_come_first_and_unopened_results_follow(self):
+        # Phase 32: a 2026-12-10 price reply quoted a search result beside two opened pages
+        # and the footer hid it.
         self.remember("web_search", search("https://example.com/a", "https://example.com/b"))
         self.remember("web_extract", extract(("https://example.com/b", None)))
+        self.assertEqual(self.final("answer"),
+                         f"answer\n\n{READ}\nhttps://example.com/b\n\n{SEARCHED}\nhttps://example.com/a")
+
+    def test_pages_read_with_no_search_is_the_read_list_alone(self):
+        self.remember("web_extract", extract(("https://example.com/b", None)))
         self.assertEqual(self.final("answer"), f"answer\n\n{READ}\nhttps://example.com/b")
+
+    def test_every_search_result_opened_gives_no_second_list(self):
+        self.remember("web_search", search("https://example.com/a", "https://example.com/b"))
+        self.remember("web_extract", extract(("https://example.com/a", None), ("https://example.com/b", None)))
+        self.assertEqual(self.final("answer"), f"answer\n\n{READ}\nhttps://example.com/a\nhttps://example.com/b")
+
+    def test_at_most_ten_in_each_list(self):
+        self.remember("web_search", search(*[f"https://example.com/s{i}" for i in range(11)]))
+        self.remember("web_extract", extract(*[(f"https://example.com/r{i}", None) for i in range(11)]))
+        read, searched = self.final("answer").split(f"\n\n{SEARCHED}\n")
+        self.assertEqual(read.count("https://"), 10)
+        self.assertEqual(searched.count("https://"), 10)
+        self.assertNotIn("r10", read)
+        self.assertNotIn("s10", searched)
 
     def test_errored_page_is_left_out(self):
         self.remember("web_search", search("https://example.com/a"))
         self.remember("web_extract", extract(("https://example.com/x", "CRAWL_LIVECRAWL_TIMEOUT"),
                                              ("https://example.com/y", None)))
         out = self.final("answer")
-        self.assertTrue(out.endswith(f"{READ}\nhttps://example.com/y"))
+        self.assertEqual(out, f"answer\n\n{READ}\nhttps://example.com/y\n\n{SEARCHED}\nhttps://example.com/a")
         self.assertNotIn("example.com/x", out)
 
     def test_every_page_errored_falls_back_to_search(self):
@@ -167,15 +188,91 @@ class TestFooter(Base):
         self.assertEqual(self.p._seen, {})
 
     def test_model_text_is_kept_exactly(self):
-        text = "  Line one https://example.com/z\n\nSources:\n- https://example.com/z  "
+        text = "  Line one https://example.com/z\n\n* sources say so  "
         self.remember("web_search", search("https://example.com/a"))
-        self.assertTrue(self.final(text).startswith(text + "\n\n"))
+        self.assertEqual(self.final(text), f"{text}\n\n{SEARCHED}\nhttps://example.com/a")
 
     def test_web_sources_helper_is_pure(self):
         self.assertEqual(self.p.web_sources("web_search", search("https://example.com/a")), ["https://example.com/a"])
         self.assertEqual(self.p.web_sources("web_extract", extract(("https://example.com/b", ""))),
                          ["https://example.com/b"])
         self.assertEqual(self.p.web_sources("read_file", "{}"), [])
+
+
+class TestModelSources(Base):
+    """Phase 32: the model wrote its own Sources block above the code's (seen live 2026-12-09)."""
+    FOOT = f"\n\n{SEARCHED}\nhttps://example.com/a"
+
+    def cut(self, block, body="  The answer https://example.com/z"):
+        self.remember("web_search", search("https://example.com/a"))
+        self.assertEqual(self.final(f"{body}\n\n{block}"), body + self.FOOT)
+
+    def kept(self, text):
+        self.remember("web_search", search("https://example.com/a"))
+        self.assertEqual(self.final(text), text + self.FOOT)
+
+    def test_a_block_under_the_codes_read_label_is_cut(self):
+        self.cut(f"{READ}\nhttps://example.com/z\nhttps://example.com/y")
+
+    def test_a_block_under_the_codes_search_label_is_cut(self):
+        self.cut(f"{SEARCHED}\nhttps://example.com/z\n")
+
+    def test_a_block_under_a_made_up_label_is_cut(self):
+        self.cut("Sources (pages opened):\nhttps://example.com/z")
+
+    def test_a_plain_block_with_dash_items_is_cut(self):
+        self.cut("Sources:\n- https://example.com/z  \n- https://example.com/y\n\n")
+
+    def test_a_bold_block_with_numbered_items_is_cut(self):
+        self.cut("**Sources:**\n1. https://example.com/z\n2. http://example.com/y")
+
+    def test_a_heading_block_with_markdown_links_is_cut(self):
+        self.cut("## sources\n\n- [Sled Magazine](https://example.com/z)")
+
+    def test_two_blocks_in_a_row_are_both_cut(self):
+        self.cut(f"{SEARCHED}\nhttps://example.com/z\n\n{SEARCHED}\nhttps://example.com/y")
+
+    def test_a_sources_line_followed_by_prose_is_kept(self):
+        self.kept("Answer.\n\nSources:\nThe two reviews disagree on price.")
+
+    def test_a_block_with_a_line_that_has_no_link_is_kept(self):
+        self.kept("Answer.\n\nSources:\n- https://example.com/z\n- Sled Magazine, 2026")
+
+    def test_a_block_in_the_middle_is_kept(self):
+        self.kept("Answer.\n\nSources:\nhttps://example.com/z\n\nOne more thing.")
+
+    def test_a_sentence_with_the_word_is_kept(self):
+        self.kept("Sources disagree: https://example.com/z")
+        self.kept("Answer.\n\nMy sources are below:\nhttps://example.com/z")
+
+    def test_a_sources_line_with_nothing_under_it_is_kept(self):
+        self.kept("Answer.\n\nSources:")
+
+    def test_a_reply_that_is_only_a_block_is_kept_whole(self):
+        self.kept("Sources:\nhttps://example.com/z")
+
+    def test_no_footer_means_no_cut(self):
+        text = "Answer.\n\nSources:\nhttps://example.com/z"
+        self.assertIsNone(self.final(text))
+        self.remember("web_search", search("https://example.com/a", success=False))
+        self.assertIsNone(self.final(text))
+        self.remember("web_search", search("https://example.com/a"))
+        self.assertIsNone(self.final(text, platform="cli"))
+
+    def test_a_cron_run_is_cut_too(self):
+        self.remember("web_search", search("https://example.com/a"))
+        self.assertEqual(self.final("Digest.\n\nSources:\nhttps://example.com/z", platform="cron"),
+                         "Digest." + self.FOOT)
+
+    def test_a_records_turn_is_the_tool_text_as_before(self):
+        self.remember("web_search", search("https://example.com/a"))
+        self.remember("bets_summary", json.dumps({"success": True, "reply": "Sources:\nhttps://example.com/z"}))
+        self.assertEqual(self.final("model text"), "Sources:\nhttps://example.com/z")
+
+    def test_strip_helper_is_pure(self):
+        self.assertEqual(self.p.strip_model_sources("A\n\nSources:\nhttps://example.com/z"), "A")
+        self.assertEqual(self.p.strip_model_sources("A"), "A")
+        self.assertEqual(self.p.strip_model_sources(""), "")
 
 
 def summary(reply=None, error=None, **extra):

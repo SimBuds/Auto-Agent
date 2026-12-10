@@ -362,6 +362,22 @@ Most of this comes from the VM test.
   says. The model's own links can differ from the fetched address in
   small ways (a missing `www.`, a trailing slash). The digest still shows
   two lists until its job prompt drops its Sources line.
+- The footer, corrected (2026-12-10). The rule against a model-written
+  list did not hold. On 2026-12-09 the model copied the footer from
+  earlier replies in a long chat, once with its own seven links under the
+  code's label and once under a label of its own ("pages opened"). The
+  plugin now cuts a Sources list from the end of the model's reply before
+  it adds the footer. It cuts only a Sources line followed by nothing but
+  links, so prose and a list in the middle of a reply stay. The same
+  week a scheduled price reply quoted three sources while the footer
+  listed the two opened pages. The footer now lists opened pages first
+  and unopened search results after them, each under its own label and
+  up to ten links each. What code still cannot tell is which fact in the
+  answer came from an unopened result. Live on 2026-12-10, two replies
+  in a fresh chat each ended with one read list and one search list
+  with no link in both, and a page that failed to load (HTTP 500) sat
+  in the search list. The model wrote no list of its own in that chat,
+  so the cut is proven by its tests and not yet seen live.
 - Hermes v0.23.6 hides every plugin tool behind its tool search by
   default (`tools.tool_search.enabled: auto`, `tools/deferral.py`): the
   model sees `tool_search`, `tool_describe` and `tool_call`, and must

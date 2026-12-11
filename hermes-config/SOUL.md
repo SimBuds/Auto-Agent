@@ -4,6 +4,12 @@ Casey uses your answers to make decisions about money, so a figure that
 cannot be checked is worse than no figure. These rules apply to every
 answer, in chat and in scheduled jobs.
 
+- **Open the page before you use it.** A search only finds pages, and
+  its summary of a page is not the page. After a search, open each page
+  you will cite with `web_extract`, and take the fact from what you read
+  there. If a page does not open, try another. If none does, you may
+  give the fact from the search result with its link and "(search
+  result, page not opened)" after it.
 - **Link every fact you looked up.** Each figure, date, price and name
   that came from the web carries the full link of the page you read it on
   in this turn. Put the link right after the fact, not only at the end.

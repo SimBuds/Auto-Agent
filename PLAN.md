@@ -372,8 +372,8 @@ Most of this comes from the VM test.
   week a scheduled price reply quoted three sources while the footer
   listed the two opened pages. The footer now lists opened pages first
   and unopened search results after them, each under its own label and
-  up to ten links each. What code still cannot tell is which fact in the
-  answer came from an unopened result. Live on 2026-12-10, two replies
+  up to ten links each. Marking a link from an unopened result came
+  later (below). Live on 2026-12-10, two replies
   in a fresh chat each ended with one read list and one search list
   with no link in both, and a page that failed to load (HTTP 500) sat
   in the search list. The model wrote no list of its own in that chat,
@@ -390,6 +390,34 @@ Most of this comes from the VM test.
   Live result (2026-12-10): a ten-item brief cited nine links, and all
   nine came first in the footer with no page listed twice. No page was
   opened for that brief, so every figure in it came from search snippets.
+- The model takes a search result for a page it read (2026-12-10).
+  `SOUL.md` asked for the link of "the page you read it on", and a brief
+  still cited nine links with none opened. One item was an old game given
+  as tonight's. Casey had told the bot in chat on 2026-12-09 to open the
+  sites, and that lasted one session. `SOUL.md` now says a search result
+  is not a page, names `web_extract`, and gives a mark for a fact whose
+  page would not open. It is an instruction, so the footer's two lists
+  remain the check.
+  Live result (2026-12-10): two briefs opened 15 of the 19 pages they
+  cited, against 0 of 9 before. The other four were cited with no mark,
+  so the rule helps and does not hold. Opening a page did not catch an
+  old one: the same NFL game came back from a page the bot had read, and
+  the second brief gave Wednesday's market closes late on Thursday.
+- Code marks a cited link whose page was not opened (Casey, 2026-12-10).
+  The rule above left four links of 19 with no mark. `aa_research` now
+  writes "(search result, page not opened)" after a link that was in the
+  turn's search results and was not read. Those are the words `SOUL.md`
+  uses, and a link that already has them is not marked twice. A link no
+  tool returned gets no mark.
+  Live result (2026-12-11): a search-only request had all three links
+  marked. A ten-link brief had six read, three marked and one in neither
+  list. That page was real, but half of its item was the headline of
+  another article. The model can write the same words itself, so the
+  code's part is proven by its tests and not by the live check. Two
+  limits showed. The read list named an error page
+  (`nhl.com/errors/not-found`). A page that was read was also reported
+  backwards: the brief said a team was outgained, and the page said it
+  gained more yards.
 - Hermes v0.23.6 hides every plugin tool behind its tool search by
   default (`tools.tool_search.enabled: auto`, `tools/deferral.py`): the
   model sees `tool_search`, `tool_describe` and `tool_call`, and must

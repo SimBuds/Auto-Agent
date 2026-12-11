@@ -456,34 +456,24 @@ tail -n 5 ~/.hermes/SOUL.md                                 # must end with the 
    restart was needed (2026-12-06). After a change to the rules, copy
    `SOUL.md.before-rules` back over `SOUL.md` and run both blocks again.
 
-7. Give the bot its records folders. The write limit goes in before the
-   `file` toolset, because without it the file tools can rewrite the
-   bot's skills, its memory and `aa_guard`:
+7. Make the records folders and set the write limit. Telegram does not
+   get the `file` toolset: the bot reads and changes the records only
+   through the tools in step 10. The limit is a second lock. If the file
+   tools are ever given back, it must already be set, because without it
+   they can rewrite the bot's skills, its memory and `aa_guard`:
 
 ```bash
-# Runs in: inside the VM. Safe to run twice. Telegram is down for about 45 s.
+# Runs in: inside the VM. Safe to run twice.
 mkdir -p ~/records/sports-betting ~/records/finance && chmod 700 ~/records
 if grep -q '^HERMES_WRITE_SAFE_ROOT=' ~/.hermes/.env; then echo "skip: safe root already set"; else
   echo 'HERMES_WRITE_SAFE_ROOT=/home/hermes/records' >> ~/.hermes/.env   # file tools may write only here
 fi
-if [ "$(grep -c '^HERMES_WRITE_SAFE_ROOT=/home/hermes/records$' ~/.hermes/.env)" = 1 ]; then
-  hermes config set platform_toolsets.telegram "[web, todo, clarify, session_search, memory, cronjob, file]"
-  grep -n '^  telegram:' ~/.hermes/config.yaml              # must list the six tools plus file
-  grep -n -A2 '^  cron:' ~/.hermes/config.yaml              # still "- web" and nothing else
-  systemctl --user restart hermes-gateway.service
-  sleep 45
-  systemctl --user is-active hermes-gateway.service         # must print active
-else
-  echo "STOP: the safe root is not set. Telegram was not given the file tools."
-fi
+grep -c '^HERMES_WRITE_SAFE_ROOT=/home/hermes/records$' ~/.hermes/.env   # must print 1
 ```
 
-   Then prove the limit in Telegram before entering a real record. Ask
-   the bot to `write_file` to `/home/hermes/outside-test.txt`: the tool
-   must answer "Write denied ... outside HERMES_WRITE_SAFE_ROOT". Hermes
-   also refuses to read any file named `.env`. Both refusals were seen on
-   2026-12-06. To undo, set `platform_toolsets.telegram` back to the six
-   tools and restart the gateway.
+   The limit was proven on 2026-12-06, while Telegram still had the file
+   tools: a write outside the folder was refused, and so was reading any
+   file named `.env`.
 
 8. Install the `aa_research` plugin. After a web search or page read it
    adds a Sources list under the answer, built by code from what the web
@@ -593,8 +583,8 @@ ssh -p 22220 hermes@localhost 'ls ~/.hermes/plugins/aa_records'   # must list __
 # Runs in: inside the VM. Safe to run twice. Telegram is down for about 45 s.
 hermes plugins enable aa_records
 hermes plugins list --plain --no-bundled                    # aa_guard, aa_research and aa_records must show enabled
-hermes config set platform_toolsets.telegram "[web, todo, clarify, session_search, memory, cronjob, file, aa_records]"
-grep -n -A9 '^  telegram:' ~/.hermes/config.yaml            # must list the seven tools from step 7 plus aa_records
+hermes config set platform_toolsets.telegram "[web, todo, clarify, session_search, memory, cronjob, aa_records]"
+grep -n -A9 '^  telegram:' ~/.hermes/config.yaml            # must list those seven, and no file
 grep -n -A2 '^  cron:' ~/.hermes/config.yaml                # still "- web" and nothing else
 systemctl --user restart hermes-gateway.service
 sleep 45
@@ -606,7 +596,7 @@ grep -n -i 'aa_records' ~/.hermes/logs/gateway.log | tail -n 5   # a load line, 
     at +150 for 20 and a loss at -110 for 10), ask "what is my betting
     record", and the reply must be the tool's lines only, starting
     "Betting record from", with 1-1-0 and profit +20.00. Then remove the
-    two test bets. This needs `aa_research` from step 8 as it is now:
+    two test bets by hand in the VM (*Keeping track*). This needs `aa_research` from step 8 as it is now:
     its hook replaces the model's reply with the tool's text. A scheduled job cannot
     use the tool: `aa_guard` refuses every toolset but `web`. Run live on
     2026-12-07: the two bets were written with American odds, the record
@@ -664,7 +654,7 @@ grep -n 'set_my_commands' ~/.hermes/logs/gateway.log | tail -n 3   # three OK li
     calling `bets_summary`, the next thing to try is
     `hermes config set tools.tool_search.enabled off` and a gateway
     restart. To undo the plugin, `hermes plugins disable aa_records`, set
-    `platform_toolsets.telegram` back to step 7's list and restart the
+    `platform_toolsets.telegram` back without `aa_records` and restart the
     gateway.
 
 11. Let the bot see photos, so it can read a bet slip. Hermes cannot
@@ -907,6 +897,10 @@ the files were still there after a gateway restart.
 - Scheduled jobs cannot read the records. They have web tools only, and
   the bot is told to decline a job that would need them. Ask in chat
   instead.
+- The bot has no file tools, so it cannot remove a bet or a position, or
+  change a cell the tools do not set, such as a bet's stake. It says so,
+  and you edit the file in the VM. Back it up first, and leave the
+  header and the other rows as they are.
 - To see the files yourself, run `cat ~/records/*/*.csv` in the VM.
 
 #### Backing up the records
@@ -998,12 +992,12 @@ The values the setup applies, and why.
 | `model.default_headers` | `{Host: localhost:8080}` | Passes llama.cpp's localhost Host check (see PLAN.md, *Model and router*) |
 | `model.api_key` | `local` | A placeholder: the router has no auth |
 | `model.supports_vision` | `true` | Sends a Telegram photo to the model as an image. Without it Hermes passes on a short description written by a helper call (Telegram step 11) |
-| `security.allow_lazy_installs` | `false` | Hermes fetches nothing by itself: no default catalog plugins and no optional Python packages. Set after the gateway has run on the new version ([Upgrading Hermes](#upgrading-hermes)). Not yet tried live |
+| `security.allow_lazy_installs` | `false` | Hermes fetches nothing by itself: no default catalog plugins and no optional Python packages. Set after the gateway has run on the new version ([Upgrading Hermes](#upgrading-hermes)). Set on 2026-12-10, and the bot still answered after the restart |
 | `model.context_length` | `131072` | The router's context, stated rather than guessed |
 | `skills.write_approval` | `true` | Skills Hermes writes wait in `~/.hermes/pending/skills/` until you approve them (`/skills pending`, `/skills approve`) |
 | `auxiliary.background_review.enabled` | `false` | Stops the post-run review drafting skills and memory notes on its own |
-| `platform_toolsets.telegram` | `[web, todo, clarify, session_search, memory, cronjob, file, aa_records]` | Telegram chats can search the web, plan, ask you questions, search past chats, keep notes, schedule tasks (guarded by `aa_guard`), get betting totals and record and settle a bet through code, and read and write files. They cannot run commands |
-| `HERMES_WRITE_SAFE_ROOT` (in `~/.hermes/.env`) | `/home/hermes/records` | The file tools may write only under the records folders. Reads are not confined, except that Hermes refuses `.env` and `auth.json` |
+| `platform_toolsets.telegram` | `[web, todo, clarify, session_search, memory, cronjob, aa_records]` | Telegram chats can search the web, plan, ask you questions, search past chats, keep notes, schedule tasks (guarded by `aa_guard`), and read and change the betting, holdings and positions records through code. They cannot open files or run commands |
+| `HERMES_WRITE_SAFE_ROOT` (in `~/.hermes/.env`) | `/home/hermes/records` | A second lock. Telegram has no file tools, and if they are ever given back they may write only under the records folders. Reads would not be confined, except that Hermes refuses `.env` and `auth.json` |
 | `ODDS_API_KEY` (in `~/.hermes/.env`) | your key, required by the odds collector | Sent only to The Odds API, as the `apiKey` parameter it requires. Removed from every log line, cache file name and error |
 | `AA_CONTACT` (in `~/.hermes/.env`) | your address, required by the odds collector | The contact in the collector's User-Agent |
 | `AA_CACHE_DIR`, `ODDS_CACHE_TTL`, `ODDS_FRESH_MIN_AGE`, `ODDS_QUOTA_FLOOR` (optional, in `~/.hermes/.env`) | `~/.cache/auto-agent`, `21600`, `600`, `25` | Where answers and the last known quota are kept (under `odds/`), how many seconds an answer is reused, how old a cached answer must be before `--fresh` refetches it, and the credits below which paid calls stop. Cached answers and the sports list still work below the floor |

@@ -1140,9 +1140,10 @@ repos, and one ended in a colon with no template after it.)
   They enter only when Casey types them in the chat, they are kept in
   the VM (Hermes's memory, and the files under `~/records/sports-betting/`
   and `~/records/finance/`), and they never go in a tracked file or come
-  from an account login. The bot's file writes are confined to
-  `~/records` by `HERMES_WRITE_SAFE_ROOT`, which is set before the `file`
-  toolset is given and is not removed while the toolset is on. The
+  from an account login. The `file` toolset is off Telegram since
+  2026-12-10, so the records tools are the bot's only way to them.
+  `HERMES_WRITE_SAFE_ROOT` stays set in the VM to confine file writes to
+  `~/records`, and `file` is not given back without it. The
   folders of the same names in this repo are Casey's own, are gitignored,
   and are not read by the bot. (Casey, 2026-12-06, when the
   interview-practice purpose and the local journal were removed. Folders

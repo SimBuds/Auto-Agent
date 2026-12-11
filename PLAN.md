@@ -124,8 +124,8 @@ commit.
     `bets_summary` tool works out betting totals by code (2026-12-07).
     Then the reply is the tool's text exactly, then a `bet_add` tool
     that records one checked bet (2026-12-07), then `bet_settle`, which
-    settles one by its line (2026-12-07), then tools for holdings and positions with the `file` toolset
-    taken off Telegram. Bet slip photos came before settling (Casey,
+    settles one by its line (2026-12-07), then tools for holdings and positions, with the `file` toolset
+    taken off Telegram (2026-12-10). Bet slip photos came before settling (Casey,
     2026-12-07): the model reads the slip, shows the fields and records
     through `bet_add` only after Casey confirms.
 
@@ -414,9 +414,9 @@ Most of this comes from the VM test.
   one already there, because a retried tool call would record it twice.
   In the reply hook a tool's success drops only its own failed tries: a
   bet that was not recorded is said even when a summary in the same turn
-  worked. The `file` toolset stays on Telegram until holdings and
-  positions have tools, so until then only a `SOUL.md` rule keeps the
-  model from writing `bets.csv` itself.
+  worked. The `file` toolset stayed on Telegram until holdings and
+  positions had tools too (2026-12-10). Until then only a `SOUL.md` rule
+  kept the model from writing `bets.csv` itself.
 - `bet_add` live (2026-12-07): a bet typed as one comma list was
   recorded on line 2 with today's date, and the reply was the tool's
   lines only. Sent a second time, the model asked through `clarify`
@@ -452,8 +452,6 @@ Most of this comes from the VM test.
   same `aa_research` list as the bets tools. Live on 2026-12-08 the
   model passed the asset in the spelling already on file when Casey
   typed it in lower case, and asked for the place when it was left out.
-  Positions still go through the `file` toolset, so `file` stays on
-  Telegram.
 - Holdings are read by code (2026-12-08). `holdings_show` takes no
   arguments and lists every row with its line. An asset on more than one
   line gets a total, added as exact decimals. It gives no dollar value,
@@ -516,6 +514,17 @@ Most of this comes from the VM test.
   the same text word for word. The Questrade total read +200.00 after
   two closes and +50.00 after one was reopened. A row from before
   `position_add` with the type "long call" was listed as left out.
+- The `file` toolset is off Telegram (2026-12-10). Every record has a
+  tool, and with `file` on the model could still rewrite a records file
+  itself, held back only by a `SOUL.md` rule. Now it has no tool to do
+  it with. The cost is that the bot cannot remove a bet or a position or
+  fix a cell the tools do not set, so Casey edits the file in the VM.
+  `HERMES_WRITE_SAFE_ROOT` stays set, in case `file` is given back.
+  Live result (2026-12-10): a holding was recorded and removed, bets and
+  positions were listed, and asked to remove a bet the bot refused and
+  pointed to the file. A slip photo first failed: the bot asked through
+  `clarify` to record fields it had never shown. With `clarify` off
+  Telegram, the same slip was read back in full, every figure correct.
 - `/bets` and `/open` are plugin slash commands (2026-12-07). In
   v0.23.6 `ctx.register_command` takes a handler called as
   `handler(raw_args, **context)`, and its text is the reply with no
@@ -565,7 +574,7 @@ Most of this comes from the VM test.
   checked by Casey.
 - Casey's stats moved from memory to files on 2026-12-06. Hermes memory
   is capped at 2,200 characters (`memory.memory_char_limit`), too small
-  for a bet log. Telegram now has the `file` toolset (`read_file`,
+  for a bet log. Telegram had the `file` toolset until 2026-12-10 (`read_file`,
   `write_file`, `patch`, `search_files`), with writes confined to
   `~/records` by `HERMES_WRITE_SAFE_ROOT` (`agent/file_safety.py`).
   Without that variable the file tools can write `memories/`, `skills/`
@@ -652,7 +661,8 @@ Most of this comes from the VM test.
   Telegram photo path, menu and user check, and `SOUL.md`. No new tool
   can schedule a job. `skip_pre_tool_call_hook` was traced this time: a
   deferred tool reached through `tool_call` re-enters with the hook on,
-  and so does `execute_code`. The upgrade in the VM has not been run yet.
+  and so does `execute_code`. The VM runs v1.0.0, and the evening digest
+  of 2026-12-10 ran clean on it.
 - What v1.0.0 changes for this bot is small. An unattended turn refuses
   merges, releases and pushes to main (`approvals.cron_mode` `deny`,
   shell commands only). Writes under `/dev`, `/proc` and `/sys` are
@@ -672,8 +682,10 @@ Most of this comes from the VM test.
   recorded and stays that way. `security.allow_lazy_installs` `false`
   stops the fetch, and also stops optional Python packages installing on
   demand, the Telegram library among them, so it is set only after the
-  gateway has run. Whether the VM had the connector on 2026-12-08 is
-  not known yet.
+  gateway has run. Set on 2026-12-10, and Telegram still worked. The
+  VM's config records `google`, `hermes-mobile-app-connector` and
+  `qqbot` as defaults installed at some point. None is there now: only
+  the three `aa_` plugins are listed.
 
 ---
 

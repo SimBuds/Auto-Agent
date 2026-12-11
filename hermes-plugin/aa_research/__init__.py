@@ -15,7 +15,8 @@ really fetched. The model was told not to write a list and wrote one anyway
 goes on, and search results that were not opened are listed under their own
 label beside the pages read (Phase 32, Casey, 2026-12-10). A fetched link the reply
 cites is never dropped from its list (Phase 34, Casey, 2026-12-10), and one it did
-not open is marked beside the fact (Phase 36, Casey, 2026-12-10). Copied from Friends-Hermes friends_odds (web_sources,
+not open is marked beside the fact (Phase 36, Casey, 2026-12-10), as is a cited link that no
+tool returned (Phase 37, Casey, 2026-12-11). Copied from Friends-Hermes friends_odds (web_sources,
 remember_reply, sources_footer, final_reply), with its odds and Discord parts
 left out. Rules: Auto-Agent IMPLEMENT.md Phase 7 (Casey, 2026-12-06).
 Hook behaviour read in the v0.23.6 source: transform_llm_output fires once per
@@ -47,6 +48,8 @@ LINK_END = ".,;:!?*_)'`\u2019\u201d"
 LINK_CLOSE = re.compile(r""">?(\s+("[^"\n]*"|'[^'\n]*'))?\)""")
 # The mark hermes-config/SOUL.md tells the model to use. Code adds it where the model did not.
 UNOPENED = "(search result, page not opened)"
+# Code's mark on a link no web tool returned this turn: invented, or from an earlier message.
+UNCHECKED = "(link not checked)"
 # A query parameter that names where a click came from, not which page it is.
 TRACKING = re.compile(r"(utm_\w+|\.tsrc|fbclid|gclid)(=|$)", re.IGNORECASE)
 
@@ -137,6 +140,14 @@ def link_ends(link):
         yield link
 
 
+def link_end(link):
+    """The link without the punctuation after it. A closing bracket that the address itself
+    opened stays, as in /Bruins_(NHL)."""
+    while link[-1] in LINK_END and not (link[-1] == ")" and link.count("(") >= link.count(")")):
+        link = link[:-1]
+    return link
+
+
 def cited_keys(text):
     """The page_key of every link in the text."""
     return {page_key(end) for link in LINK.findall(text) for end in link_ends(link)}
@@ -155,28 +166,35 @@ def found_pages(seen):
     return read, {k: u for k, u in pages("web_search").items() if k not in read}
 
 
-def mark_unopened(text, seen):
+def mark_links(text, seen):
     """The text with UNOPENED after each link whose page was in a search and was not opened
-    (Phase 36). A page that was read, a link already marked, and a link no tool returned stay as
-    they are."""
-    _, searched = found_pages(seen)
+    (Phase 36), and UNCHECKED after each link no tool returned (Phase 37). A page that was read
+    and a link already marked stay as they are."""
+    read, searched = found_pages(seen)
     out, done = [], 0
     for m in LINK.finditer(text):
         before = text[:m.start()]
         if text.startswith("](", m.end()):
             continue  # the words of a markdown link: its address comes next and is the one marked
-        for link in link_ends(m.group()):
-            if page_key(link) in searched:
-                end = m.start() + len(link)
-                close = LINK_CLOSE.match(text, end) if before.endswith(("](", "](<")) else None
-                if close:
-                    end = close.end()
-                elif before.endswith("<") and text.startswith(">", end):
-                    end += 1
-                if not text[end:].lstrip(LINK_END + " ").lower().startswith(UNOPENED):
-                    out.append(f"{text[done:end]} {UNOPENED}")
-                    done = end
+        link, mark = link_end(m.group()), UNCHECKED
+        for end in link_ends(m.group()):
+            if page_key(end) in read:
+                mark = None
                 break
+            if page_key(end) in searched:
+                link, mark = end, UNOPENED
+                break
+        if mark is None:
+            continue
+        end = m.start() + len(link)
+        close = LINK_CLOSE.match(text, end) if before.endswith(("](", "](<")) else None
+        if close:
+            end = close.end()
+        elif before.endswith("<") and text.startswith(">", end):
+            end += 1
+        if not text[end:].lstrip(LINK_END + " ").lower().startswith((UNOPENED, UNCHECKED)):
+            out.append(f"{text[done:end]} {mark}")
+            done = end
     return "".join(out) + text[done:]
 
 
@@ -199,7 +217,7 @@ def sources_footer(seen, text=""):
 def final_reply(response_text="", platform="", turn_id="", **kwargs):
     """transform_llm_output: after a records tool, the tool's text replaces the reply. After web
     tools, the model's reply gets the footer in place of any list of its own, and a mark after
-    each link it cites and did not open. Otherwise None."""
+    each link it cites and did not read. Otherwise None."""
     del kwargs
     with _seen_lock:
         seen = _seen.pop(turn_id, [])
@@ -214,7 +232,7 @@ def final_reply(response_text="", platform="", turn_id="", **kwargs):
         return "\n\n".join(dict.fromkeys(shown))
     body = strip_model_sources(response_text)
     foot = sources_footer(seen, body)
-    return f"{mark_unopened(body, seen)}\n\n{foot}" if foot else None
+    return f"{mark_links(body, seen)}\n\n{foot}" if foot else None
 
 
 def register(ctx):

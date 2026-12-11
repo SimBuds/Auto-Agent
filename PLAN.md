@@ -384,8 +384,8 @@ Most of this comes from the VM test.
   page twice, once with a tracking parameter. Now the links the reply
   cites come first and are all kept, and two addresses that differ only
   by `www.`, a trailing slash, a fragment or a tracking parameter are one
-  page. A link the reply cites that no tool returned is still only
-  missing from the footer, not called out. Reading addresses must never
+  page. A link the reply cites that no tool returned was only missing
+  from the footer until 2026-12-11 (below). Reading addresses must never
   raise, because a raising hook withholds the whole reply.
   Live result (2026-12-10): a ten-item brief cited nine links, and all
   nine came first in the footer with no page listed twice. No page was
@@ -407,8 +407,7 @@ Most of this comes from the VM test.
   The rule above left four links of 19 with no mark. `aa_research` now
   writes "(search result, page not opened)" after a link that was in the
   turn's search results and was not read. Those are the words `SOUL.md`
-  uses, and a link that already has them is not marked twice. A link no
-  tool returned gets no mark.
+  uses, and a link that already has them is not marked twice.
   Live result (2026-12-11): a search-only request had all three links
   marked. A ten-link brief had six read, three marked and one in neither
   list. That page was real, but half of its item was the headline of
@@ -418,6 +417,28 @@ Most of this comes from the VM test.
   (`nhl.com/errors/not-found`). A page that was read was also reported
   backwards: the brief said a team was outgained, and the page said it
   gained more yards.
+- Code marks a cited link that no tool returned (Casey, 2026-12-11). The
+  one in neither list above looked the same as a link the bot had read.
+  `aa_research` now writes "(link not checked)" after it. The mark also
+  lands on a link from an earlier message, one Casey typed, and one whose
+  page redirected, because the plugin sees only this turn's results. A
+  false mark costs a click, and a missing one hides an invented link. A
+  turn whose web tools returned no link is left as it was, with no mark
+  and no footer.
+  Live result (2026-12-11): a made-up test link got the mark, in words
+  `SOUL.md` does not hold, so code wrote it. A ten-link brief had all ten
+  pages read. Reading them did not keep it current: on Friday morning its
+  Canadian items were Thursday's open and Wednesday's close.
+- A page the bot read can still be old (2026-12-11). Besides the brief
+  above, a scheduled Bitcoin price was over nine hours old when Casey
+  pasted it, and the reply called another page's quote the older one.
+  `SOUL.md` now tells the bot to check each page's date, use the last
+  finished session or game or a live figure, and say how old anything
+  else is. It is an instruction, and nothing in code checks it.
+  Live result (2026-12-11): 19 of 20 brief items were current, against
+  eight of ten in the brief before. The other gave a morning's market
+  figures from before that day's close. A live Bitcoin price came with
+  no time, and the bot did not say its feeds show none.
 - Hermes v0.23.6 hides every plugin tool behind its tool search by
   default (`tools.tool_search.enabled: auto`, `tools/deferral.py`): the
   model sees `tool_search`, `tool_describe` and `tool_call`, and must

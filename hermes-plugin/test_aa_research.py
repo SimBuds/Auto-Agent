@@ -34,6 +34,7 @@ class FakeCtx:
 
 READ = "Sources (pages the bot read):"
 SEARCHED = "Sources (search results, pages not opened):"
+UNCHECKED = "(link not checked)"
 
 
 def search(*urls, success=True):
@@ -189,8 +190,8 @@ class TestFooter(Base):
 
     def test_model_text_is_kept_exactly(self):
         text = "  Line one https://example.com/z\n\n* sources say so  "
-        self.remember("web_search", search("https://example.com/a"))
-        self.assertEqual(self.final(text), f"{text}\n\n{SEARCHED}\nhttps://example.com/a")
+        self.remember("web_extract", extract(("https://example.com/z", None)))
+        self.assertEqual(self.final(text), f"{text}\n\n{READ}\nhttps://example.com/z")
 
     def test_web_sources_helper_is_pure(self):
         self.assertEqual(self.p.web_sources("web_search", search("https://example.com/a")), ["https://example.com/a"])
@@ -364,11 +365,11 @@ class TestUnopenedMark(Base):
         self.assertEqual(self.body(f"{self.A} {self.B} {self.MARK}", [self.A, self.B]),
                          f"{self.A} {self.MARK} {self.B} {self.MARK}")
 
-    def test_a_link_no_tool_returned_is_left_alone(self):
-        self.assertEqual(self.body("See https://example.com/made-up"), "See https://example.com/made-up")
+    def test_a_link_no_tool_returned_gets_the_other_mark(self):
+        self.assertEqual(self.body("See https://example.com/made-up"), f"See https://example.com/made-up {UNCHECKED}")
 
     def test_a_longer_path_is_a_different_page(self):
-        self.assertEqual(self.body(f"See {self.A}/more"), f"See {self.A}/more")
+        self.assertEqual(self.body(f"See {self.A}/more"), f"See {self.A}/more {UNCHECKED}")
 
     def test_a_cron_reply_is_marked(self):
         self.assertEqual(self.body(f"Up {self.A}", platform="cron"), f"Up {self.A} {self.MARK}")
@@ -390,20 +391,112 @@ class TestUnopenedMark(Base):
 
     def test_malformed_links_never_raise(self):
         bad = "https://[broken/a"
-        self.assertEqual(self.body(f"See {bad} http://[ https://", [bad]), f"See {bad} {self.MARK} http://[ https://")
+        self.assertEqual(self.body(f"See {bad} http://[ https://", [bad]), f"See {bad} {self.MARK} http://[ {UNCHECKED} https://")
+
+
+class TestUncheckedMark(Base):
+    """Phase 37: a brief on 2026-12-11 cited a link that no tool had returned, with no mark."""
+    A, B, X = "https://example.com/a", "https://example.com/b", "https://example.com/made-up"
+    body = TestUnopenedMark.body
+
+    def test_a_link_in_neither_list_is_marked(self):
+        self.assertEqual(self.body(f"Up 3%. {self.X}"), f"Up 3%. {self.X} {UNCHECKED}")
+
+    def test_it_is_marked_when_every_fetched_page_was_read(self):
+        self.remember("web_extract", extract((self.B, None)))
+        self.assertEqual(self.final(f"Up {self.X}"), f"Up {self.X} {UNCHECKED}\n\n{READ}\n{self.B}")
+
+    def test_one_of_each_kind_gets_its_own_mark(self):
+        self.assertEqual(self.body(f"- {self.B}\n- {self.A}\n- {self.X}\n- end", read=[self.B]),
+                         f"- {self.B}\n- {self.A} {TestUnopenedMark.MARK}\n- {self.X} {UNCHECKED}\n- end")
+
+    def test_a_link_cited_twice_is_marked_twice(self):
+        self.assertEqual(self.body(f"{self.X} and {self.X}"), f"{self.X} {UNCHECKED} and {self.X} {UNCHECKED}")
+
+    def test_the_mark_goes_before_punctuation_after_the_link(self):
+        for end in (".", ",", ";", ":", "!", "?", ")", ").", "**", "`", "'"):
+            self.assertEqual(self.body(f"See {self.X}{end} More"), f"See {self.X} {UNCHECKED}{end} More", end)
+
+    def test_brackets_in_the_address_are_not_split(self):
+        url = "https://example.com/wiki/Bruins_(NHL)"
+        self.assertEqual(self.body(f"See {url}."), f"See {url} {UNCHECKED}.")
+        self.assertEqual(self.body(f"(see {url})"), f"(see {url} {UNCHECKED})")
+        self.assertEqual(self.body(f"[it]({url}) ok"), f"[it]({url}) {UNCHECKED} ok")
+
+    def test_a_markdown_link_is_marked_once_after_its_closing_bracket(self):
+        self.assertEqual(self.body(f"Up [AP]({self.X})."), f"Up [AP]({self.X}) {UNCHECKED}.")
+        self.assertEqual(self.body(f"[{self.X}]({self.X}) ok"), f"[{self.X}]({self.X}) {UNCHECKED} ok")
+        self.assertEqual(self.body(f'[AP]({self.X} "the story") ok'), f'[AP]({self.X} "the story") {UNCHECKED} ok')
+
+    def test_angle_brackets_stay_around_the_address(self):
+        self.assertEqual(self.body(f"See <{self.X}> now"), f"See <{self.X}> {UNCHECKED} now")
+
+    def test_www_a_slash_and_punctuation_do_not_mark_a_page_that_was_read(self):
+        for link in ("https://www.example.com/a", "http://example.com/a/", f"({self.A}).", f"[AP]({self.A}),"):
+            self.assertEqual(self.body(f"See {link}", read=[self.A]), f"See {link}", link)
+
+    def test_a_page_read_without_a_search_is_not_marked(self):
+        self.remember("web_extract", extract((self.A, None)))
+        self.assertEqual(self.final(f"Up {self.A}"), f"Up {self.A}\n\n{READ}\n{self.A}")
+
+    def test_a_page_that_failed_and_was_not_in_a_search_is_marked(self):
+        self.remember("web_search", search(self.A))
+        self.remember("web_extract", extract((self.X, "SCRAPE_SSL_ERROR")))
+        self.assertEqual(self.final(f"Up {self.X}"), f"Up {self.X} {UNCHECKED}\n\n{SEARCHED}\n{self.A}")
+
+    def test_a_link_with_either_mark_is_not_marked_again(self):
+        for mark in (UNCHECKED, TestUnopenedMark.MARK, "(Link not checked)"):
+            for link in (self.A, self.X):
+                self.assertEqual(self.body(f"Up {link} {mark}."), f"Up {link} {mark}.")
+
+    def test_a_link_only_in_the_cut_block_adds_no_mark(self):
+        self.assertEqual(self.body(f"The answer\n\nSources:\n{self.X}"), "The answer")
+
+    def test_a_cron_reply_is_marked(self):
+        self.assertEqual(self.body(f"Up {self.X}", platform="cron"), f"Up {self.X} {UNCHECKED}")
+
+    def test_other_platforms_and_records_turns_are_untouched(self):
+        self.remember("web_search", search(self.A))
+        self.assertIsNone(self.final(f"Up {self.X}", platform="cli"))
+        self.remember("web_search", search(self.A))
+        self.remember("bets_summary", json.dumps({"success": True, "reply": f"Bets {self.X}"}))
+        self.assertEqual(self.final("model"), f"Bets {self.X}")
+
+    def test_no_link_fetched_this_turn_means_no_mark(self):
+        self.assertIsNone(self.final(f"Up {self.X}"))
+        self.remember("web_search", search(self.A, success=False))
+        self.assertIsNone(self.final(f"Up {self.X}"))
+
+    def test_the_footer_does_not_list_it(self):
+        self.remember("web_search", search(self.A))
+        self.assertEqual(self.final(f"Up {self.X}."), f"Up {self.X} {UNCHECKED}.\n\n{SEARCHED}\n{self.A}")
+
+    def test_the_rest_of_the_text_is_kept_exactly(self):
+        self.assertEqual(self.body(f"  Line *one*\t{self.X}\n\n\n  Two  (x) "),
+                         f"  Line *one*\t{self.X} {UNCHECKED}\n\n\n  Two  (x) ")
+
+    def test_malformed_links_never_raise(self):
+        for bad in ("https://[broken/a", "http://[", "https://.", "https://)))", "https://*"):
+            self.assertTrue(self.body(f"See {bad} now").endswith(" now"), bad)
 
 
 class TestModelSources(Base):
     """Phase 32: the model wrote its own Sources block above the code's (seen live 2026-12-09)."""
     FOOT = f"\n\n{SEARCHED}\nhttps://example.com/a"
 
-    def cut(self, block, body="  The answer https://example.com/z"):
+    def read_both(self):
+        """The turn read the two pages these replies cite, so neither link is marked. Returns the footer."""
         self.remember("web_search", search("https://example.com/a"))
-        self.assertEqual(self.final(f"{body}\n\n{block}"), body + self.FOOT)
+        self.remember("web_extract", extract(("https://example.com/z", None), ("https://example.com/y", None)))
+        return f"\n\n{READ}\nhttps://example.com/z\nhttps://example.com/y" + self.FOOT
+
+    def cut(self, block, body="  The answer https://example.com/z"):
+        foot = self.read_both()
+        self.assertEqual(self.final(f"{body}\n\n{block}"), body + foot)
 
     def kept(self, text):
-        self.remember("web_search", search("https://example.com/a"))
-        self.assertEqual(self.final(text), text + self.FOOT)
+        foot = self.read_both()
+        self.assertEqual(self.final(text), text + foot)
 
     def test_a_block_under_the_codes_read_label_is_cut(self):
         self.cut(f"{READ}\nhttps://example.com/z\nhttps://example.com/y")

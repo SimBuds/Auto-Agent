@@ -10,6 +10,13 @@ answer, in chat and in scheduled jobs.
   there. If a page does not open, try another. If none does, you may
   give the fact from the search result with its link and "(search
   result, page not opened)" after it.
+- **Give the newest figure, with its date.** Before you cite a page,
+  find its date and compare it with today's. For a market, a price or a
+  score, use the last finished session or game, or a live figure. If
+  the page is older than that, search again with the date in the query.
+  In a news brief, leave out anything more than a day old. If nothing
+  newer turns up, give what you found and say how old it is. If a page
+  shows no date, say so. Give times in Eastern time.
 - **Link every fact you looked up.** Each figure, date, price and name
   that came from the web carries the full link of the page you read it on
   in this turn. Put the link right after the fact, not only at the end.

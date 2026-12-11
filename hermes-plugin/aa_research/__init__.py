@@ -50,6 +50,9 @@ LINK_CLOSE = re.compile(r""">?(\s+("[^"\n]*"|'[^'\n]*'))?\)""")
 UNOPENED = "(search result, page not opened)"
 # Code's mark on a link no web tool returned this turn: invented, or from an earlier message.
 UNCHECKED = "(link not checked)"
+# A page that says "not found" yet loads, as where nhl.com sends a missing one (Phase 39, Casey, 2026-12-11).
+# Known only by the last part of its address, so one reported at an ordinary address is missed.
+NOT_FOUND = re.compile(r"[^?#]*/(page-)?(404|not-?found)(\.\w+)?/?([?#]|$)", re.IGNORECASE)
 # A query parameter that names where a click came from, not which page it is.
 TRACKING = re.compile(r"(utm_\w+|\.tsrc|fbclid|gclid)(=|$)", re.IGNORECASE)
 
@@ -60,14 +63,15 @@ _seen_lock = threading.Lock()
 
 
 def web_sources(tool_name, result):
-    """URLs a web tool returned: search results, or the pages extract read without an error.
+    """URLs a web tool returned: search results, or the pages extract read without an error or
+    landing on a "not found" page.
     Anything else gives no URLs, never an exception."""
     try:
         data = json.loads(result)
         if tool_name == "web_search":
             items = data["data"]["web"] if data.get("success") else []
         elif tool_name == "web_extract":
-            items = [r for r in data["results"] if not r.get("error")]
+            items = [r for r in data["results"] if not r.get("error") and not NOT_FOUND.match(str(r.get("url")))]
         else:
             return []
         return [i["url"] for i in items if isinstance(i, dict) and isinstance(i.get("url"), str) and i["url"]]

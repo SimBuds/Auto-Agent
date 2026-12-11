@@ -480,6 +480,58 @@ class TestUncheckedMark(Base):
             self.assertTrue(self.body(f"See {bad} now").endswith(" now"), bad)
 
 
+class TestNotFoundPages(Base):
+    """Phase 39: a brief on 2026-12-11 listed NHL.com's "not found" page as a page the bot read."""
+    LOST, A, B = "https://www.nhl.com/errors/not-found", "https://example.com/a", "https://example.com/b"
+
+    def read(self, *urls):
+        return self.p.web_sources("web_extract", extract(*[(u, None) for u in urls]))
+
+    def test_it_is_left_out_and_the_good_pages_stay(self):
+        self.remember("web_extract", extract((self.A, None), (self.LOST, None), (self.B, None)))
+        self.assertEqual(self.final("answer"), f"answer\n\n{READ}\n{self.A}\n{self.B}")
+
+    def test_only_not_found_pages_fall_back_to_the_search_list(self):
+        self.remember("web_search", search(self.A))
+        self.remember("web_extract", extract((self.LOST, None)))
+        self.assertEqual(self.final("answer"), f"answer\n\n{SEARCHED}\n{self.A}")
+
+    def test_only_not_found_pages_and_no_search_adds_nothing(self):
+        self.remember("web_extract", extract((self.LOST, None)))
+        self.assertIsNone(self.final("answer"))
+
+    def test_each_spelling_is_left_out(self):
+        for end in ("404", "not-found", "notfound", "page-not-found", "Not-Found", "404.html", "not-found/",
+                    "404?from=x", "not-found#top", "404.html/?a=b"):
+            for start in ("https://example.com/", "https://example.com/errors/"):
+                self.assertEqual(self.read(start + end), [], start + end)
+
+    def test_an_ordinary_page_with_such_words_is_kept(self):
+        for url in ("https://example.com/404-explained", "https://example.com/404/story", "https://example.com/not-found-footage",
+                    "https://example.com/lost-and-not-found", "https://example.com/a1404", "https://example.com/a?q=/not-found",
+                    "https://example.com/a#/404", "https://example.com/errors", "https://example.com/"):
+            self.assertEqual(self.read(url), [url], url)
+
+    def test_a_search_result_is_not_checked(self):
+        self.assertEqual(self.p.web_sources("web_search", search(self.LOST)), [self.LOST])
+
+    def test_a_cited_link_to_it_is_marked(self):
+        self.remember("web_extract", extract((self.A, None), (self.LOST, None)))
+        self.assertEqual(self.final(f"Up {self.LOST}"), f"Up {self.LOST} {UNCHECKED}\n\n{READ}\n{self.A}")
+
+    def test_a_cited_search_result_that_landed_there_is_marked(self):
+        self.remember("web_search", search(self.B))
+        self.remember("web_extract", extract((self.A, None), (self.LOST, None)))
+        self.assertEqual(self.final(f"Up {self.B}", platform="cron"),
+                         f"Up {self.B} {TestUnopenedMark.MARK}\n\n{READ}\n{self.A}\n\n{SEARCHED}\n{self.B}")
+
+    def test_a_bad_address_beside_a_good_one_drops_neither_and_never_raises(self):
+        bad = "https://[broken/a"
+        self.assertEqual(self.read(bad, self.LOST, self.A), [bad, self.A])
+        for url in (None, 404, ""):
+            self.assertEqual(self.read(url, self.A), [self.A], url)
+
+
 class TestModelSources(Base):
     """Phase 32: the model wrote its own Sources block above the code's (seen live 2026-12-09)."""
     FOOT = f"\n\n{SEARCHED}\nhttps://example.com/a"

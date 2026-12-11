@@ -5,7 +5,7 @@ theScore), margin and options trading (Questrade), and crypto (Kraken). It
 is a Hermes agent in a VM. It researches trends and news on request, with a
 link for each fact and a Sources list written by code from the pages it
 fetched, runs scheduled jobs that message
-Casey, starting with a morning news digest, and keeps track of the bets,
+Casey, starting with a nightly news digest, and keeps track of the bets,
 holdings and positions Casey tells it about.
 
 **It is read-only.** It never places a bet, an order or a transfer, never
@@ -488,7 +488,7 @@ grep -c '^HERMES_WRITE_SAFE_ROOT=/home/hermes/records$' ~/.hermes/.env   # must 
 
 ```bash
 # Runs in: local terminal, host, in this repo, with the VM running. Safe to run twice: scp overwrites.
-python3 -B hermes-plugin/test_aa_research.py                # must end passed=133 failed=0
+python3 -B hermes-plugin/test_aa_research.py                # must end passed=142 failed=0
 ssh -p 22220 hermes@localhost 'mkdir -p ~/.hermes/plugins/aa_research'
 scp -P 22220 hermes-plugin/aa_research/plugin.yaml hermes-plugin/aa_research/__init__.py hermes@localhost:.hermes/plugins/aa_research/
 ssh -p 22220 hermes@localhost 'ls ~/.hermes/plugins/aa_research'   # must list __init__.py plugin.yaml
@@ -510,12 +510,12 @@ grep -n -i 'aa_research' ~/.hermes/logs/gateway.log | tail -n 5   # normally pri
    To undo, `hermes plugins disable aa_research`, restart the gateway, and
    put the Sources rule back in `SOUL.md` from git history.
 
-9. Optional until the odds tools arrive (roadmap item 9): the Odds API
+9. Optional, and the bot does not use it: the Odds API
    collector. It reads odds, lines and scores from
    [The Odds API](https://the-odds-api.com) v4 and prints JSON. The bot
-   cannot run it yet, because Telegram has no terminal tool, so for now
-   it is run by hand to check the key. Signing up for a key is yours to
-   do. Copy it into the plugin folder:
+   cannot run it, because Telegram has no terminal tool, so it is run by
+   hand. Signing up for a key is yours to do. Copy it into the plugin
+   folder:
 
 ```bash
 # Runs in: local terminal, host, in this repo, with the VM running. Safe to run twice: scp overwrites.
@@ -751,7 +751,7 @@ them.
 Send these in the chat, starting with `/new`, with the capitals filled in.
 They are the patterns tested on tech topics in the VM test (2026-11-17),
 with that test's own topic and setup replaced by placeholders. The
-money-lane versions are tested in the roadmap's digest phase. Each asks for a quote per fact, because
+digest below them is the money-lane version. Each asks for a quote per fact, because
 tested replies were accurate where they quoted the page and drifted where
 they did not: a number added, a word made stronger, or a fact credited to
 the wrong source. Treat a reply as a map. Before acting on a claim, open its
@@ -770,7 +770,17 @@ stretched)
 Research this question and answer it for me: QUESTION. Start with a 3-sentence answer. Then group the evidence under short headings, each claim with a short exact quote from the page and its link. Do not state the same finding twice. End with what is still uncertain and a "Sources" list. Keep it short enough to read on a phone.
 ```
 
-Both patterns end by asking for a "Sources" list, from before code added
+**Evening digest** (scheduled since 2026-12-08)
+
+```text
+Schedule a job named "Evening digest" that runs every day at 8pm, with this prompt: Search the web for the most important news from the past 24 hours in three lanes: (1) NHL and NFL, the news that moves betting lines such as injuries, lineup changes and goalie or quarterback starts, (2) crypto, Bitcoin and Ethereum price moves and the reason given for them, (3) US and Canadian stock markets, the day's index moves, big earnings and central bank news. Give up to 3 items per lane, fewer is fine. Check each page's own date and drop anything older than 2 days. For each item: a bold one-line headline, the date, a short exact quote from the page that supports it, and the link. Every fact needs a quote or leave it out. Report what sources say and do not recommend a bet or a trade. Keep it short enough to read on a phone.
+```
+
+`aa_guard` blocks the bot's first try at creating the job if it leaves
+out the web-only tool list. The bot then tries again with it. The prompt
+names no bet, holding or position, to keep them out of web searches.
+
+The first two patterns end by asking for a "Sources" list, from before code added
 one. Leave that part off now. Code cuts a list the model writes at the
 end of a reply, but not one it writes in the middle.
 
@@ -1031,7 +1041,7 @@ its `SKILL.md` before trusting it.
 | Path | What it is |
 | --- | --- |
 | `hermes-plugin/aa_guard/`, `hermes-plugin/test_aa_guard.py` | The plugin (cron guard and offline reply) and its tests. `python3 hermes-plugin/test_aa_guard.py` must end `passed=46 failed=0` |
-| `hermes-plugin/aa_research/`, `hermes-plugin/test_aa_research.py` | The plugin that writes the code-written parts of a reply (the Sources list, the mark beside a cited link whose page was not opened or that no web tool returned, and the text of `bets_summary`, `bet_add`, `bet_settle`, `holding_set`, `holdings_show`, `position_add` or `position_close` in place of the model's reply), and its tests. `python3 hermes-plugin/test_aa_research.py` must end `passed=133 failed=0` |
+| `hermes-plugin/aa_research/`, `hermes-plugin/test_aa_research.py` | The plugin that writes the code-written parts of a reply (the Sources list, the mark beside a cited link whose page was not opened or that no web tool returned, and the text of `bets_summary`, `bet_add`, `bet_settle`, `holding_set`, `holdings_show`, `position_add` or `position_close` in place of the model's reply), and its tests. `python3 hermes-plugin/test_aa_research.py` must end `passed=142 failed=0` |
 | `hermes-plugin/aa_research/odds_collect.py`, `hermes-plugin/test_odds_collect.py`, `hermes-plugin/fixtures/odds/` | The Odds API collector (ported from Friends-Hermes), its tests and the API guide's sample responses. `python3 hermes-plugin/test_odds_collect.py` must end `passed=40 failed=0` |
 | `hermes-plugin/aa_records/`, `hermes-plugin/test_aa_records.py` | The plugin whose `bets_summary` tool works out betting totals by code whose `bet_add` tool records one checked bet, whose `bet_settle` tool settles one, whose `holding_set` tool records one holding, whose `holdings_show` tool lists them, whose `position_add` tool records one opened position, whose `position_close` tool closes one and works out its profit, whose `positions_show` tool lists them with closed profit per account, and whose `/bets`, `/open`, `/holdings` and `/positions` commands show the same text with no model, and its tests. `python3 hermes-plugin/test_aa_records.py` must end `passed=242 failed=0` |
 | `hermes-config/SOUL.md` | The standing rules for every answer, appended to `~/.hermes/SOUL.md` in the VM (Telegram step 6) |

@@ -32,7 +32,7 @@ What it does:
 - **Researches trends and news on request** for any lane, with a short
   exact quote for each fact and a Sources list.
 - **Runs scheduled jobs** through Hermes cron that message Casey. The first
-  is a morning news digest across the three lanes.
+  is a nightly news digest across the three lanes.
 - **Helps organize the lanes.** Casey types bets, crypto holdings and
   margin or options positions into the chat, and Hermes keeps them in its
   own memory and notes in the VM (the `memory` and `todo` tools Telegram
@@ -110,15 +110,15 @@ commit.
 5. The Telegram gateway in the VM with a new bot, the guard and the
    offline reply proven live for chat and cron, and RAM measured
    (2026-12-06).
-6. A scheduled morning digest across the three lanes, web tools only.
+6. A scheduled digest across the three lanes, web tools only. It ran at
+   7:00 from 2026-12-07 and has run at 20:00 since 2026-12-08.
    Then organizing is tried by hand in the chat: record a bet, a holding
    and a position, and ask for a summary. No code until that shows a gap.
 7. A code-written Sources footer on Telegram answers and scheduled runs
    (2026-12-06).
 8. The Odds API collector, ported from Friends-Hermes (2026-12-07).
-9. Odds lines and scores in chat. The Odds API has no Ontario prices for
-   bet365 or DraftKings, so replies say they show US books.
-10. Cron jobs may use the odds tools, only with Casey's approval.
+9. Retired (Casey, 2026-12-11): odds lines and scores in chat.
+10. Retired with item 9: odds tools in scheduled jobs.
 11. Records kept exactly (Casey, 2026-12-07: "needs to be 100%
     accurate", including bet slips sent as images). First a read-only
     `bets_summary` tool works out betting totals by code (2026-12-07).
@@ -128,9 +128,6 @@ commit.
     taken off Telegram (2026-12-10). Bet slip photos came before settling (Casey,
     2026-12-07): the model reads the slip, shows the fields and records
     through `bet_add` only after Casey confirms.
-
-Items 9 and 10 are parked (Casey, 2026-12-07: "tools not really
-needed").
 
 Later, only if Casey asks: price tools in chat on public market-data
 endpoints, with no account credentials.
@@ -360,8 +357,13 @@ Most of this comes from the VM test.
   question got no footer. Two things showed up. A price question was
   answered from search snippets with no page opened, which the label
   says. The model's own links can differ from the fetched address in
-  small ways (a missing `www.`, a trailing slash). The digest still shows
-  two lists until its job prompt drops its Sources line.
+  small ways (a missing `www.`, a trailing slash). The digest showed two
+  lists until 2026-12-08, when its new prompt dropped the Sources line.
+- The digest's quotes held up where Casey checked them (2026-12-11). Two
+  quotes from the 2026-12-10 digest, one from AP and one from
+  CoinMarketCap, were on their pages word for word. Both pages were ones
+  the bot had read. A third item, from a page it had not opened, gave the
+  TSX's midday fall of 594 points. The close was down 833.59.
 - The footer, corrected (2026-12-10). The rule against a model-written
   list did not hold. On 2026-12-09 the model copied the footer from
   earlier replies in a long chat, once with its own seven links under the
@@ -429,6 +431,14 @@ Most of this comes from the VM test.
   `SOUL.md` does not hold, so code wrote it. A ten-link brief had all ten
   pages read. Reading them did not keep it current: on Friday morning its
   Canadian items were Thursday's open and Wednesday's close.
+- A page that says "not found" can count as read (2026-12-11). NHL.com
+  answers a missing page with a redirect to `/errors/not-found`, which
+  loads with HTTP 200, so `web_extract` reports no error. `aa_research`
+  now leaves out a read page whose address ends in `404`, `not-found`,
+  `notfound` or `page-not-found`. One at an ordinary address still counts
+  as read. Live the same day, that address was left out, but a made-up
+  NHL.com address that redirects to it was listed as read, because
+  `web_extract` gave the address the bot had asked for.
 - A page the bot read can still be old (2026-12-11). Besides the brief
   above, a scheduled Bitcoin price was over nine hours old when Casey
   pasted it, and the reply called another page's quote the older one.
@@ -684,10 +694,10 @@ Most of this comes from the VM test.
   showed 730 MiB used, 2.1 GiB available and still no swap, from one
   reading. README step 2 builds a new VM at 3 GB.
 - The bot shares the router with Local-LLM's own runs, and the router
-  holds one model at a time. The 7:00 digest, or any chat message, makes
+  holds one model at a time. The 20:00 digest, or any chat message, makes
   it load `qwen4` and unload whatever else was loaded, which breaks a
   Local-LLM eval pass in progress. For such a run, shut the VM down or
-  keep clear of 7:00 and of the chat. A day with the VM off has no digest
+  keep clear of 20:00 and of the chat. A day with the VM off has no digest
   (2026-12-07).
 - A plain `curl` from the VM to `10.0.2.2:8080` gets HTTP 403 from the
   router's Host check. The setup checks send `Host: localhost:8080`.

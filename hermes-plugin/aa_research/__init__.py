@@ -13,7 +13,8 @@ built from what the web tools returned in the turn, so every link in it was
 really fetched. The model was told not to write a list and wrote one anyway
 (live, 2026-12-09), so a list at the end of its reply is cut before the footer
 goes on, and search results that were not opened are listed under their own
-label beside the pages read (Phase 32, Casey, 2026-12-10). Copied from Friends-Hermes friends_odds (web_sources,
+label beside the pages read (Phase 32, Casey, 2026-12-10). A fetched link the reply
+cites is never dropped from its list (Phase 34, Casey, 2026-12-10). Copied from Friends-Hermes friends_odds (web_sources,
 remember_reply, sources_footer, final_reply), with its odds and Discord parts
 left out. Rules: Auto-Agent IMPLEMENT.md Phase 7 (Casey, 2026-12-06).
 Hook behaviour read in the v0.23.6 source: transform_llm_output fires once per
@@ -23,6 +24,7 @@ turn for every platform (agent/turn_finalizer.py), scheduled runs use platform
 import json
 import re
 import threading
+from urllib.parse import urlsplit
 
 WEB_TOOLS = ("web_search", "web_extract")
 RECORDS_FAILED = "Could not work out the betting totals: "
@@ -32,11 +34,16 @@ RECORDS_TOOLS = {"bets_summary": RECORDS_FAILED, "bet_add": "Not recorded: ", "b
                  "position_add": "Position not recorded: ", "position_close": "Position not closed: ",
                  "positions_show": "Could not read the positions: "}
 PLATFORMS = ("telegram", "cron")
-MAX_SOURCES = 10
+MAX_SOURCES = 10  # per list, unless the reply cites more
 READ_LABEL = "Sources (pages the bot read):"
 SEARCH_LABEL = "Sources (search results, pages not opened):"
 # A line that is only the word Sources: list, bold or heading marks, a bracketed note and a colon allowed.
 SOURCES_LINE = re.compile(r"^[\s#*_>-]*sources\s*(\([^()]*\))?\s*:?[\s*_]*$", re.IGNORECASE)
+# A link in a reply, and the characters that may follow one without being part of it.
+LINK = re.compile(r"""https?://[^\s<>"\]]+""", re.IGNORECASE)
+LINK_END = ".,;:!?*_)'`\u2019\u201d"
+# A query parameter that names where a click came from, not which page it is.
+TRACKING = re.compile(r"(utm_\w+|\.tsrc|fbclid|gclid)(=|$)", re.IGNORECASE)
 
 # Links seen this turn, keyed by turn_id: post_tool_call fills it and
 # transform_llm_output empties it. Both hooks receive turn_id in v0.23.6.
@@ -105,22 +112,52 @@ def strip_model_sources(text):
     return "\n".join(lines[:end]).rstrip() or text
 
 
-def sources_footer(seen):
-    """Pages read, then search results that were not opened, each deduped in first-seen order
-    and at most MAX_SOURCES. Each has its own label, so a search result is never shown as a
+def page_key(url):
+    """What makes two addresses the same page: scheme, www., host case, a trailing slash, a
+    fragment and tracking parameters do not count. An address that cannot be parsed is its own key."""
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return url
+    query = "&".join(q for q in parts.query.split("&") if not TRACKING.match(q))
+    return parts.netloc.lower().removeprefix("www."), parts.path.rstrip("/"), query
+
+
+def cited_keys(text):
+    """The page_key of every link in the text. Punctuation after a link may or may not be part of
+    the address, as in /Bruins_(NHL), so each reading of its end counts."""
+    keys = set()
+    for link in LINK.findall(text):
+        keys.add(page_key(link))
+        while link[-1] in LINK_END:
+            link = link[:-1]
+            keys.add(page_key(link))
+    return keys
+
+
+def sources_footer(seen, text=""):
+    """Pages read, then search results that were not opened, each page once. In each list the
+    links the text cites come first and are all kept, and others fill it up to MAX_SOURCES, in
+    first-seen order. Each list has its own label, so a search result is never shown as a
     page the bot read, and a figure taken from an unopened result is not hidden."""
-    def urls(name):
-        out = []
+    cited = cited_keys(text)
+
+    def pages(name):
+        out = {}
         for n, found in seen:
             if n == name:
                 for u in found:
-                    if u not in out:
-                        out.append(u)
+                    out.setdefault(page_key(u), u)
         return out
-    read = urls("web_extract")
-    searched = [u for u in urls("web_search") if u not in read]
+
+    def shown(found):
+        first = [u for k, u in found.items() if k in cited]
+        rest = [u for k, u in found.items() if k not in cited]
+        return first + rest[:max(0, MAX_SOURCES - len(first))]
+    read = pages("web_extract")
+    searched = {k: u for k, u in pages("web_search").items() if k not in read}
     lists = ((READ_LABEL, read), (SEARCH_LABEL, searched))
-    return "\n\n".join(label + "\n" + "\n".join(found[:MAX_SOURCES]) for label, found in lists if found) or None
+    return "\n\n".join(label + "\n" + "\n".join(shown(found)) for label, found in lists if found) or None
 
 
 def final_reply(response_text="", platform="", turn_id="", **kwargs):
@@ -138,8 +175,9 @@ def final_reply(response_text="", platform="", turn_id="", **kwargs):
         worked = {name for name, (ok, _) in records if ok}
         shown = [text for name, (ok, text) in records if ok or name not in worked]
         return "\n\n".join(dict.fromkeys(shown))
-    foot = sources_footer(seen)
-    return f"{strip_model_sources(response_text)}\n\n{foot}" if foot else None
+    body = strip_model_sources(response_text)
+    foot = sources_footer(seen, body)
+    return f"{body}\n\n{foot}" if foot else None
 
 
 def register(ctx):

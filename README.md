@@ -485,7 +485,7 @@ grep -c '^HERMES_WRITE_SAFE_ROOT=/home/hermes/records$' ~/.hermes/.env   # must 
 
 ```bash
 # Runs in: local terminal, host, in this repo, with the VM running. Safe to run twice: scp overwrites.
-python3 -B hermes-plugin/test_aa_research.py                # must end passed=76 failed=0
+python3 -B hermes-plugin/test_aa_research.py                # must end passed=91 failed=0
 ssh -p 22220 hermes@localhost 'mkdir -p ~/.hermes/plugins/aa_research'
 scp -P 22220 hermes-plugin/aa_research/plugin.yaml hermes-plugin/aa_research/__init__.py hermes@localhost:.hermes/plugins/aa_research/
 ssh -p 22220 hermes@localhost 'ls ~/.hermes/plugins/aa_research'   # must list __init__.py plugin.yaml
@@ -729,7 +729,8 @@ The bot answers under standing rules (`hermes-config/SOUL.md`, Telegram
 step 6). Looked-up facts carry their link. After a web lookup, code adds a
 Sources list (Telegram step 8): "pages the bot read" for the pages it
 opened, then "search results, pages not opened" for results it only saw
-in a search. A fact from the second list was not checked on its page, and
+in a search. Each list puts the links the answer cites first and keeps
+all of them, and fills up to ten with others. A fact from the second list was not checked on its page, and
 a link in the answer that is in neither list was never fetched. Anything it did not read this turn is marked as from
 memory, and those parts are wrong often enough that they need checking
 before use. It reports what sources say on each side of a trade or bet
@@ -1021,7 +1022,7 @@ its `SKILL.md` before trusting it.
 | Path | What it is |
 | --- | --- |
 | `hermes-plugin/aa_guard/`, `hermes-plugin/test_aa_guard.py` | The plugin (cron guard and offline reply) and its tests. `python3 hermes-plugin/test_aa_guard.py` must end `passed=46 failed=0` |
-| `hermes-plugin/aa_research/`, `hermes-plugin/test_aa_research.py` | The plugin that writes the code-written parts of a reply (the Sources list, and the text of `bets_summary`, `bet_add`, `bet_settle`, `holding_set`, `holdings_show`, `position_add` or `position_close` in place of the model's reply), and its tests. `python3 hermes-plugin/test_aa_research.py` must end `passed=76 failed=0` |
+| `hermes-plugin/aa_research/`, `hermes-plugin/test_aa_research.py` | The plugin that writes the code-written parts of a reply (the Sources list, and the text of `bets_summary`, `bet_add`, `bet_settle`, `holding_set`, `holdings_show`, `position_add` or `position_close` in place of the model's reply), and its tests. `python3 hermes-plugin/test_aa_research.py` must end `passed=91 failed=0` |
 | `hermes-plugin/aa_research/odds_collect.py`, `hermes-plugin/test_odds_collect.py`, `hermes-plugin/fixtures/odds/` | The Odds API collector (ported from Friends-Hermes), its tests and the API guide's sample responses. `python3 hermes-plugin/test_odds_collect.py` must end `passed=40 failed=0` |
 | `hermes-plugin/aa_records/`, `hermes-plugin/test_aa_records.py` | The plugin whose `bets_summary` tool works out betting totals by code whose `bet_add` tool records one checked bet, whose `bet_settle` tool settles one, whose `holding_set` tool records one holding, whose `holdings_show` tool lists them, whose `position_add` tool records one opened position, whose `position_close` tool closes one and works out its profit, whose `positions_show` tool lists them with closed profit per account, and whose `/bets`, `/open`, `/holdings` and `/positions` commands show the same text with no model, and its tests. `python3 hermes-plugin/test_aa_records.py` must end `passed=242 failed=0` |
 | `hermes-config/SOUL.md` | The standing rules for every answer, appended to `~/.hermes/SOUL.md` in the VM (Telegram step 6) |

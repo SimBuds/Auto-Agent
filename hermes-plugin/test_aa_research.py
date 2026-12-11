@@ -199,6 +199,95 @@ class TestFooter(Base):
         self.assertEqual(self.p.web_sources("read_file", "{}"), [])
 
 
+class TestCitedLinks(Base):
+    """Phase 34: the 2026-12-10 digest cited four links the full search list had dropped, and
+    listed one page twice."""
+    MANY = [f"https://example.com/s{i}" for i in range(12)]
+
+    def listed(self, text, urls, name="web_search"):
+        """The footer's links, in order, after a turn that fetched these urls."""
+        if name == "web_search":
+            self.remember(name, search(*urls))
+        else:
+            self.remember(name, extract(*[(u, None) for u in urls]))
+        out = self.final(text)
+        label = SEARCHED if name == "web_search" else READ
+        return out[len(text):].removeprefix(f"\n\n{label}\n").split("\n")
+
+    def cited(self, text, url):
+        """True when this link, fetched last of twelve, is kept because the text cites it."""
+        got = self.listed(text, self.MANY[:11] + [url])
+        self.assertEqual(len(got), 10)
+        return got == [url] + self.MANY[:9]
+
+    def test_a_cited_search_result_past_the_tenth_is_kept_first(self):
+        got = self.listed("Up 3% https://example.com/s11", self.MANY)
+        self.assertEqual(got, [self.MANY[11]] + self.MANY[:9])
+
+    def test_a_cited_page_read_past_the_tenth_is_kept_first(self):
+        got = self.listed("Up 3% https://example.com/s11", self.MANY, "web_extract")
+        self.assertEqual(got, [self.MANY[11]] + self.MANY[:9])
+
+    def test_more_than_ten_cited_links_are_all_kept(self):
+        others = [f"https://example.com/other{i}" for i in range(5)]
+        got = self.listed(" ".join(self.MANY), others + self.MANY)
+        self.assertEqual(got, self.MANY)
+
+    def test_cited_links_keep_first_seen_order(self):
+        got = self.listed("https://example.com/s11 https://example.com/s10", self.MANY)
+        self.assertEqual(got, self.MANY[10:] + self.MANY[:8])
+
+    def test_a_markdown_link_is_a_citation(self):
+        self.assertTrue(self.cited("Up 3% ([AP](https://example.com/last)).", "https://example.com/last"))
+
+    def test_punctuation_after_a_link_is_not_part_of_it(self):
+        for end in (".", ",", ";", ":", "!", "?", ")", ").", "**", "`", "'"):
+            self.assertTrue(self.cited(f"See https://example.com/last{end} Then more.", "https://example.com/last"), end)
+
+    def test_brackets_in_the_address_are_kept(self):
+        url = "https://example.com/wiki/Bruins_(NHL)"
+        for text in (f"See {url}.", f"See [it]({url}).", f"({url})"):
+            self.assertTrue(self.cited(text, url), text)
+
+    def test_www_a_slash_the_scheme_host_case_and_a_fragment_do_not_matter(self):
+        for text in ("https://www.example.com/last", "https://example.com/last/", "http://example.com/last",
+                     "https://EXAMPLE.com/last", "https://example.com/last#top"):
+            self.assertTrue(self.cited(text, "https://example.com/last"), text)
+
+    def test_a_different_path_or_path_case_is_not_a_citation(self):
+        for text in ("https://example.com/last/more", "https://example.com/LAST", "https://other.com/last"):
+            self.assertFalse(self.listed(text, self.MANY[:11] + ["https://example.com/last"])[0].endswith("/last"), text)
+
+    def test_a_link_only_in_the_cut_block_is_not_a_citation(self):
+        self.remember("web_search", search(*self.MANY))
+        out = self.final("The answer\n\nSources:\nhttps://example.com/s11")
+        self.assertEqual(out, f"The answer\n\n{SEARCHED}\n" + "\n".join(self.MANY[:10]))
+
+    def test_a_cited_link_no_tool_returned_is_not_added(self):
+        self.assertEqual(self.listed("https://example.com/made-up", self.MANY), self.MANY[:10])
+
+    def test_a_tracking_copy_of_a_read_page_is_listed_once_as_read(self):
+        page = "https://finance.yahoo.com/markets/crypto/articles/bitcoin-falls-back-below-50k-035250210.html"
+        self.remember("web_search", search(page + "?.tsrc=rss"))
+        self.remember("web_extract", extract((page, None)))
+        self.assertEqual(self.final("answer"), f"answer\n\n{READ}\n{page}")
+
+    def test_each_tracking_parameter_is_ignored_and_the_first_address_is_shown(self):
+        for i, tag in enumerate(("utm_source=x", "utm_medium=y", ".tsrc=rss", "fbclid=1", "gclid=2")):
+            first = f"https://example.com/t{i}?id=1&{tag}"
+            self.assertEqual(self.listed("answer", [first, f"https://example.com/t{i}?id=1"]), [first])
+
+    def test_any_other_query_is_a_different_page(self):
+        urls = ["https://example.com/a?id=1", "https://example.com/a?id=2", "https://example.com/a", "https://example.com/a?src=x"]
+        self.assertEqual(self.listed("answer", urls), urls)
+
+    def test_a_malformed_address_never_raises(self):
+        bad = "https://[broken/a"
+        self.assertEqual(self.listed(f"See {bad} and http://[", [bad, "https://example.com/a"]), [bad, "https://example.com/a"])
+        self.assertEqual(self.p.page_key(bad), bad)
+        self.assertEqual(self.p.cited_keys(""), set())
+
+
 class TestModelSources(Base):
     """Phase 32: the model wrote its own Sources block above the code's (seen live 2026-12-09)."""
     FOOT = f"\n\n{SEARCHED}\nhttps://example.com/a"

@@ -378,6 +378,18 @@ Most of this comes from the VM test.
   with no link in both, and a page that failed to load (HTTP 500) sat
   in the search list. The model wrote no list of its own in that chat,
   so the cut is proven by its tests and not yet seen live.
+- The footer dropped links it should have shown (2026-12-10). That
+  evening's digest cited four links in neither list, because the search
+  list was full at ten in the order fetched. It also listed one Yahoo
+  page twice, once with a tracking parameter. Now the links the reply
+  cites come first and are all kept, and two addresses that differ only
+  by `www.`, a trailing slash, a fragment or a tracking parameter are one
+  page. A link the reply cites that no tool returned is still only
+  missing from the footer, not called out. Reading addresses must never
+  raise, because a raising hook withholds the whole reply.
+  Live result (2026-12-10): a ten-item brief cited nine links, and all
+  nine came first in the footer with no page listed twice. No page was
+  opened for that brief, so every figure in it came from search snippets.
 - Hermes v0.23.6 hides every plugin tool behind its tool search by
   default (`tools.tool_search.enabled: auto`, `tools/deferral.py`): the
   model sees `tool_search`, `tool_describe` and `tool_call`, and must

@@ -525,6 +525,16 @@ Most of this comes from the VM test.
   pointed to the file. A slip photo first failed: the bot asked through
   `clarify` to record fields it had never shown. With `clarify` off
   Telegram, the same slip was read back in full, every figure correct.
+- The `clarify` toolset is off Telegram (2026-12-10). A `hold_stream`
+  hook, which `aa_research` uses, drops what the model writes before a
+  tool call, so a `clarify` question arrives without the text it refers
+  to. It twice asked Casey to approve slip fields it had not shown, with
+  yes marked as recommended. It also keeps the turn open, so a yes could
+  record the bet in the photo's own turn, which `SOUL.md` forbids. With
+  it gone the bot has to end its turn with a message Casey can read.
+  Live result (2026-12-10): a slip was read back in full, and a "no"
+  recorded nothing. A bet with no stake was asked about in a plain
+  message, and dropped when Casey said to.
 - `/bets` and `/open` are plugin slash commands (2026-12-07). In
   v0.23.6 `ctx.register_command` takes a handler called as
   `handler(raw_args, **context)`, and its text is the reply with no

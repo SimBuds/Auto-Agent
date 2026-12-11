@@ -361,7 +361,7 @@ in the VM and answers your user ID only. The token never leaves the VM.
    Telegram Desktop turn on Settings, Advanced, Experimental, "Show Peer
    IDs in Profile".
 3. In the VM, run the setup, answer the service question with "Skip", then
-   limit Telegram chats to five tools that run no commands, before anything
+   limit Telegram chats to four tools that run no commands, before anything
    starts. If you let the wizard install the service, run the block and
    then `systemctl --user restart hermes-gateway.service`, and do not
    message the bot until that is done:
@@ -369,8 +369,8 @@ in the VM and answers your user ID only. The token never leaves the VM.
 ```bash
 # Runs in: inside the VM. Interactive: choose Telegram, paste the token, give your user ID as the only allowed user. Skip the service.
 hermes gateway setup
-hermes config set platform_toolsets.telegram "[web, todo, clarify, session_search, memory]"
-grep -n -A5 '^  telegram:' ~/.hermes/config.yaml                          # must list exactly those five
+hermes config set platform_toolsets.telegram "[web, todo, session_search, memory]"
+grep -n -A5 '^  telegram:' ~/.hermes/config.yaml                          # must list exactly those four
 grep -c '^TELEGRAM_BOT_TOKEN=' ~/.hermes/.env                              # must print 1 (a count, never the token)
 grep '^TELEGRAM_ALLOWED_USERS=' ~/.hermes/.env | cut -d= -f2 | tr ',' '\n' | grep -c .   # must print 1
 grep -c -E '^(TELEGRAM_GROUP_ALLOWED|GATEWAY_ALLOW_ALL)' ~/.hermes/.env       # must print 0
@@ -411,8 +411,8 @@ fi
 grep -c '^AA_ROUTER_URL=http://10.0.2.2:8080$' ~/.hermes/.env   # must print 1
 hermes plugins list --plain --no-bundled                    # aa_guard must show enabled
 if hermes plugins list --plain --no-bundled | grep -Eq '^enabled[[:space:]].*[[:space:]]aa_guard$'; then
-  hermes config set platform_toolsets.telegram "[web, todo, clarify, session_search, memory, cronjob]"
-  grep -n -A7 '^  telegram:' ~/.hermes/config.yaml | head -n 8   # must list the five tools plus cronjob
+  hermes config set platform_toolsets.telegram "[web, todo, session_search, memory, cronjob]"
+  grep -n -A7 '^  telegram:' ~/.hermes/config.yaml | head -n 8   # must list the four tools plus cronjob
   systemctl --user restart hermes-gateway.service
   sleep 45
   systemctl --user is-active hermes-gateway.service         # must print active
@@ -422,7 +422,7 @@ else
 fi
 ```
 
-To undo, set `platform_toolsets.telegram` back to the five tools, restart
+To undo, set `platform_toolsets.telegram` back to the four tools, restart
 the gateway, then `hermes plugins disable aa_guard`.
 
 6. Give the bot its standing rules. `hermes-config/SOUL.md` holds the
@@ -583,8 +583,8 @@ ssh -p 22220 hermes@localhost 'ls ~/.hermes/plugins/aa_records'   # must list __
 # Runs in: inside the VM. Safe to run twice. Telegram is down for about 45 s.
 hermes plugins enable aa_records
 hermes plugins list --plain --no-bundled                    # aa_guard, aa_research and aa_records must show enabled
-hermes config set platform_toolsets.telegram "[web, todo, clarify, session_search, memory, cronjob, aa_records]"
-grep -n -A9 '^  telegram:' ~/.hermes/config.yaml            # must list those seven, and no file
+hermes config set platform_toolsets.telegram "[web, todo, session_search, memory, cronjob, aa_records]"
+grep -n -A9 '^  telegram:' ~/.hermes/config.yaml            # must list those six, and no file or clarify
 grep -n -A2 '^  cron:' ~/.hermes/config.yaml                # still "- web" and nothing else
 systemctl --user restart hermes-gateway.service
 sleep 45
@@ -996,7 +996,7 @@ The values the setup applies, and why.
 | `model.context_length` | `131072` | The router's context, stated rather than guessed |
 | `skills.write_approval` | `true` | Skills Hermes writes wait in `~/.hermes/pending/skills/` until you approve them (`/skills pending`, `/skills approve`) |
 | `auxiliary.background_review.enabled` | `false` | Stops the post-run review drafting skills and memory notes on its own |
-| `platform_toolsets.telegram` | `[web, todo, clarify, session_search, memory, cronjob, aa_records]` | Telegram chats can search the web, plan, ask you questions, search past chats, keep notes, schedule tasks (guarded by `aa_guard`), and read and change the betting, holdings and positions records through code. They cannot open files or run commands |
+| `platform_toolsets.telegram` | `[web, todo, session_search, memory, cronjob, aa_records]` | Telegram chats can search the web, plan, search past chats, keep notes, schedule tasks (guarded by `aa_guard`), and read and change the betting, holdings and positions records through code. They cannot open files or run commands. `clarify` is left out on purpose: its pop-up question arrives without the text the bot wrote before it, so the bot asks in a normal message instead |
 | `HERMES_WRITE_SAFE_ROOT` (in `~/.hermes/.env`) | `/home/hermes/records` | A second lock. Telegram has no file tools, and if they are ever given back they may write only under the records folders. Reads would not be confined, except that Hermes refuses `.env` and `auth.json` |
 | `ODDS_API_KEY` (in `~/.hermes/.env`) | your key, required by the odds collector | Sent only to The Odds API, as the `apiKey` parameter it requires. Removed from every log line, cache file name and error |
 | `AA_CONTACT` (in `~/.hermes/.env`) | your address, required by the odds collector | The contact in the collector's User-Agent |

@@ -1,28 +1,34 @@
 # Auto-Agent
 
-Casey's personal Telegram bot for three money lanes: sports betting (Bet365,
-theScore), margin and options trading (Questrade), and crypto (Kraken). It
-is a Hermes agent in a VM. It researches trends and news on request, with a
-link for each fact and a Sources list written by code from the pages it
-fetched, runs scheduled jobs that message
-Casey, starting with a nightly news digest, and keeps track of the bets,
-holdings and positions Casey tells it about.
+**Status: finished (2026-12-28).** The bot did what it was built for. The VM
+it ran in has been removed, and this repo is kept as a record. Work on a
+local agent continues in the Local-LLM repo, whose own agent
+(`scripts/agent`) runs without Hermes, Telegram or a VM and uses the code
+here as reference. What was done and what was not is in
+[`PLAN.md`](PLAN.md), *How it ended*.
 
-**It is read-only.** It never places a bet, an order or a transfer, never
-logs in to a sportsbook, broker or exchange, and holds no credentials for
-one. It answers Casey only, in one Telegram DM.
+Auto-Agent was Casey's personal Telegram bot for three money lanes: sports
+betting (Bet365, theScore), margin and options trading (Questrade), and
+crypto (Kraken). It researched trends and news on request, with a link for
+each fact and a Sources list written by code from the pages it fetched. It
+ran scheduled jobs that messaged Casey, such as a nightly news digest. It
+kept track of the bets, holdings and positions Casey told it about.
 
-**Status: being set up (since 2026-12-01).** Progress is in
-[`PLAN.md`](PLAN.md), *Roadmap*. Setup steps 1 to 7 below were run on 2026-12-06 and
-the VM is built. The Telegram steps were run the same day, and the bot answers.
-The guide comes from this repo's earlier VM test (2026-09-25 to
-2026-11-21, in git at `fe9f7da`), updated.
+**It was read-only.** It never placed a bet, an order or a transfer, never
+logged in to a sportsbook, broker or exchange, and held no credentials for
+one. It answered Casey only, in one Telegram DM.
 
-[Hermes Agent](https://github.com/NousResearch/hermes-agent) runs in a
-Debian VM on the main PC and uses the model on the PC's llama.cpp router.
-The bot exists only while the PC and the VM are on. When the VM is up and
-the router does not answer, the bot says "not online" from code. A move to
-an always-on mini PC (the ZBOX) is deferred (PLAN.md, *Deferred: the ZBOX*).
+[Hermes Agent](https://github.com/NousResearch/hermes-agent) ran in a
+Debian VM on the main PC and used the model on the PC's llama.cpp router.
+The bot existed only while the PC and the VM were on. When the VM was up
+and the router did not answer, the bot said "not online" from code. A move
+to an always-on mini PC (the ZBOX) was planned and not done (PLAN.md,
+*Not done: the ZBOX*).
+
+Everything below is kept as it was used, in the present tense, so the bot
+can be rebuilt from it. The setup was run on 2026-12-06. It grew out of
+this repo's earlier VM test (2026-09-25 to 2026-11-21, in git at
+`fe9f7da`).
 
 ```text
 host (this PC)                               VM (QEMU, user-mode NAT)
@@ -36,7 +42,7 @@ Local-LLM router on the PC's loopback (models `gemma`, `qwen`, `qwen4`,
 `lite`, context 131,072). This bot uses `qwen4`.
 
 [`PLAN.md`](PLAN.md) holds the purpose, what was learned behind each
-setting, the persistence split and the roadmap.
+setting, the persistence split and how the project ended.
 
 ## Setup guide
 
@@ -215,8 +221,9 @@ fi
 This moves a built VM to the version step 5 pins, in place. Config,
 records, `SOUL.md`, memory and the scheduled jobs stay. It is one way:
 v1.0.0 moves `config.yaml` to version 57 and `state.db` to schema 35, and
-the older version will not open them. Going back means the snapshot. Not
-yet run live.
+the older version will not open them. Going back means the snapshot. The
+VM moved to v1.0.0 on 2026-12-08, and the evening digest of 2026-12-10 ran
+clean on it.
 
 Do not use `hermes update`. It follows the stable channel and ignores the
 pin, and it restarts the gateway by itself.
@@ -306,8 +313,9 @@ gateway, and report it.
 rm -rI ~/VMs/auto-agent
 ```
 
-Nothing on the host or in this repo changes when the VM is removed. The
-bot's token is still valid afterwards: revoke it in BotFather (`/revoke`).
+Casey removed the VM this way on 2026-12-28. Nothing else on the host or in
+this repo changes when it goes. The bot's token is still valid afterwards:
+revoke it in BotFather (`/revoke`).
 
 ## Connecting guide
 
@@ -560,8 +568,8 @@ ls ~/.cache/auto-agent/odds                                # cached answers and 
    `credits_remaining`, and no key. Exit 1 is a missing or refused key or
    contact, 2 a bad sport, market or day count, and 3 the API failing or
    the quota floor reached. The Odds API has no Ontario prices for bet365
-   or DraftKings, so these are US books, not your prices. Not yet run
-   live.
+   or DraftKings, so these are US books, not your prices. No live run is
+   recorded.
 
 10. Install the `aa_records` plugin. `bets_summary` works out your
     betting record and totals by code from `bets.csv` and only reads.
@@ -688,9 +696,9 @@ systemctl --user is-active hermes-gateway.service           # must print active
     2.50 stake, +440 and the 13.50 return, said the book was not
     visible and asked. On yes it was recorded as the tool's text, and
     the code's win figure (+11.00) plus the stake equals the slip's
-    return. A photo of a cat was described and not recorded. Not yet
-    tried: a "no", a correction, a settled slip, decimal odds and a
-    cropped slip.
+    return. A photo of a cat was described and not recorded. On
+    2026-12-10 a "no" recorded nothing. Not tried: a correction, a
+    settled slip, decimal odds and a cropped slip.
 
 Once the bot answers and the guard is in, shut the VM down and snapshot it
 again, so a reset keeps the gateway, the guard and the tool limits:
@@ -770,7 +778,7 @@ stretched)
 Research this question and answer it for me: QUESTION. Start with a 3-sentence answer. Then group the evidence under short headings, each claim with a short exact quote from the page and its link. Do not state the same finding twice. End with what is still uncertain and a "Sources" list. Keep it short enough to read on a phone.
 ```
 
-**Evening digest** (scheduled since 2026-12-08)
+**Evening digest** (scheduled from 2026-12-08)
 
 ```text
 Schedule a job named "Evening digest" that runs every day at 8pm, with this prompt: Search the web for the most important news from the past 24 hours in three lanes: (1) NHL and NFL, the news that moves betting lines such as injuries, lineup changes and goalie or quarterback starts, (2) crypto, Bitcoin and Ethereum price moves and the reason given for them, (3) US and Canadian stock markets, the day's index moves, big earnings and central bank news. Give up to 3 items per lane, fewer is fine. Check each page's own date and drop anything older than 2 days. For each item: a bold one-line headline, the date, a short exact quote from the page that supports it, and the link. Every fact needs a quote or leave it out. Report what sources say and do not recommend a bet or a trade. Keep it short enough to read on a phone.
@@ -911,9 +919,9 @@ the files were still there after a gateway restart.
   unanswered. A void's stake
   is not counted as staked. Results are `win`, `loss`, `push`, `void`,
   or empty for an open bet.
-- Positions totals are still added up by the model. It
-  lists the rows it used, so check a total against them, and against the
-  broker or exchange before acting.
+- Closed profit per account comes from `positions_show`, by code. Any
+  other total over positions is the model's own sum, so check it against
+  the rows, and against the broker or exchange before acting.
 - Scheduled jobs cannot read the records. They have web tools only, and
   the bot is told to decline a job that would need them. Ask in chat
   instead.
@@ -1041,8 +1049,8 @@ its `SKILL.md` before trusting it.
 | Path | What it is |
 | --- | --- |
 | `hermes-plugin/aa_guard/`, `hermes-plugin/test_aa_guard.py` | The plugin (cron guard and offline reply) and its tests. `python3 hermes-plugin/test_aa_guard.py` must end `passed=46 failed=0` |
-| `hermes-plugin/aa_research/`, `hermes-plugin/test_aa_research.py` | The plugin that writes the code-written parts of a reply (the Sources list, the mark beside a cited link whose page was not opened or that no web tool returned, and the text of `bets_summary`, `bet_add`, `bet_settle`, `holding_set`, `holdings_show`, `position_add` or `position_close` in place of the model's reply), and its tests. `python3 hermes-plugin/test_aa_research.py` must end `passed=142 failed=0` |
+| `hermes-plugin/aa_research/`, `hermes-plugin/test_aa_research.py` | The plugin that writes the code-written parts of a reply (the Sources list, the mark beside a cited link whose page was not opened or that no web tool returned, and the text of `bets_summary`, `bet_add`, `bet_settle`, `holding_set`, `holdings_show`, `position_add`, `position_close` or `positions_show` in place of the model's reply), and its tests. `python3 hermes-plugin/test_aa_research.py` must end `passed=142 failed=0` |
 | `hermes-plugin/aa_research/odds_collect.py`, `hermes-plugin/test_odds_collect.py`, `hermes-plugin/fixtures/odds/` | The Odds API collector (ported from Friends-Hermes), its tests and the API guide's sample responses. `python3 hermes-plugin/test_odds_collect.py` must end `passed=40 failed=0` |
 | `hermes-plugin/aa_records/`, `hermes-plugin/test_aa_records.py` | The plugin whose `bets_summary` tool works out betting totals by code whose `bet_add` tool records one checked bet, whose `bet_settle` tool settles one, whose `holding_set` tool records one holding, whose `holdings_show` tool lists them, whose `position_add` tool records one opened position, whose `position_close` tool closes one and works out its profit, whose `positions_show` tool lists them with closed profit per account, and whose `/bets`, `/open`, `/holdings` and `/positions` commands show the same text with no model, and its tests. `python3 hermes-plugin/test_aa_records.py` must end `passed=242 failed=0` |
 | `hermes-config/SOUL.md` | The standing rules for every answer, appended to `~/.hermes/SOUL.md` in the VM (Telegram step 6) |
-| `PLAN.md`, `AGENTS.md` | The why and the roadmap, and the rules for coding agents |
+| `PLAN.md`, `AGENTS.md` | The why, how it ended, and the rules for coding agents |

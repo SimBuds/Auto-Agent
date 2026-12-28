@@ -1,20 +1,24 @@
 # PLAN.md: Auto-Agent, a read-only money-lanes bot in Telegram
 
-**Status: being set up (since 2026-12-01).** The repo was a finished test of
-Hermes in a VM (2026-09-25 to 2026-11-21, see
-[Earlier: the VM test](#earlier-the-vm-test)) and is now Casey's personal
-Telegram bot for three money lanes. A second purpose, interview practice
-on Google Cloud and Contentful, was added on 2026-12-04 and dropped on
-2026-12-06, and its local journal went with it (in git at `8e7cde7`).
-Progress is in the [Roadmap](#roadmap).
+**Status: finished (2026-12-28).** The bot was built from 2026-12-01 to
+2026-12-11 and did what it was for. Casey removed its VM on 2026-12-28. See
+[How it ended](#how-it-ended).
+
+This was the repo's second use. The first was a test of Hermes in a VM
+(2026-09-25 to 2026-11-21, see
+[Earlier: the VM test](#earlier-the-vm-test)). A side purpose, interview
+practice on Google Cloud and Contentful, was added on 2026-12-04 and
+dropped on 2026-12-06, and its local journal went with it (in git at
+`8e7cde7`).
 
 [Hermes Agent](https://github.com/NousResearch/hermes-agent) (Nous Research)
-runs in a Debian VM on the main PC and uses the model on the PC's Local-LLM
-router. Casey talks to it in one private Telegram chat. A move to the ZBOX,
-an always-on mini PC, is deferred (Casey, 2026-12-04, see
-[Deferred: the ZBOX](#deferred-the-zbox)). This file holds the purpose, the principles, the
-shape, what the work has taught, and the roadmap. The setup steps are in
-[`README.md`](README.md), written as each one runs.
+ran in a Debian VM on the main PC and used the model on the PC's Local-LLM
+router. Casey talked to it in one private Telegram chat. A move to the
+ZBOX, an always-on mini PC, was planned and not done (see
+[Not done: the ZBOX](#not-done-the-zbox)). This file holds the purpose, the
+principles, the shape, how it ended, and what the work taught. The setup
+steps are in [`README.md`](README.md). The sections below are written in
+the present tense, as they stood while the bot ran.
 
 ---
 
@@ -96,41 +100,66 @@ not answer, `aa_guard` answers "not online" with no model call.
 
 ---
 
-## Roadmap
+## How it ended
 
-The phases are planned in `IMPLEMENT.md` (untracked). Each lands as one
-commit.
+Casey marked the work finished on 2026-12-28. The three things the bot was
+for all worked live: research on request, scheduled jobs, and keeping
+Casey's records.
 
-1. The docs describe this bot instead of the VM test (2026-12-01).
-2. The docs describe the bot in a VM, with the VM guide restored
-   (2026-12-04).
-3. A new VM runs pinned Hermes v0.23.6, pointed at the router's `qwen4`
-   (2026-12-06). `aa_guard` goes in with the Telegram steps, in item 5.
-4. Deferred with the ZBOX: the reverse SSH tunnel.
-5. The Telegram gateway in the VM with a new bot, the guard and the
-   offline reply proven live for chat and cron, and RAM measured
-   (2026-12-06).
-6. A scheduled digest across the three lanes, web tools only. It ran at
-   7:00 from 2026-12-07 and has run at 20:00 since 2026-12-08.
-   Then organizing is tried by hand in the chat: record a bet, a holding
-   and a position, and ask for a summary. No code until that shows a gap.
-7. A code-written Sources footer on Telegram answers and scheduled runs
-   (2026-12-06).
-8. The Odds API collector, ported from Friends-Hermes (2026-12-07).
-9. Retired (Casey, 2026-12-11): odds lines and scores in chat.
-10. Retired with item 9: odds tools in scheduled jobs.
-11. Records kept exactly (Casey, 2026-12-07: "needs to be 100%
-    accurate", including bet slips sent as images). First a read-only
-    `bets_summary` tool works out betting totals by code (2026-12-07).
-    Then the reply is the tool's text exactly, then a `bet_add` tool
-    that records one checked bet (2026-12-07), then `bet_settle`, which
-    settles one by its line (2026-12-07), then tools for holdings and positions, with the `file` toolset
-    taken off Telegram (2026-12-10). Bet slip photos came before settling (Casey,
-    2026-12-07): the model reads the slip, shows the fields and records
-    through `bet_add` only after Casey confirms.
+**Done**
 
-Later, only if Casey asks: price tools in chat on public market-data
-endpoints, with no account credentials.
+1. A VM with a pinned Hermes on the router's `qwen4` (2026-12-06), moved
+   to Hermes v1.0.0 on 2026-12-08.
+2. The Telegram gateway, `aa_guard` and the offline reply, proven live for
+   chat and for scheduled jobs (2026-12-06).
+3. A scheduled digest across the three lanes, web tools only. It ran at
+   7:00 from 2026-12-07 and at 20:00 from 2026-12-08.
+4. A Sources footer written by code (2026-12-06). Code also marks a cited
+   link whose page was not opened (2026-12-10) and one that no web tool
+   returned (2026-12-11).
+5. Records kept by code (Casey, 2026-12-07: "needs to be 100% accurate").
+   Eight tools add, settle, close and list bets, holdings and positions,
+   and work out the totals (2026-12-07 to 2026-12-10). The model reads a
+   bet slip photo, and Casey confirms it before it is recorded. With a
+   tool for every record, the `file` toolset came off Telegram
+   (2026-12-10).
+6. The Odds API collector, ported from Friends-Hermes (2026-12-07). It
+   passes its tests on captured responses. No live run is recorded.
+
+**Retired**
+
+- Odds lines and scores, in chat and in scheduled jobs (Casey,
+  2026-12-11). That left the collector unused by the bot. It stays in the
+  repo because Local-LLM plans to adapt it.
+
+**Not done**
+
+- The move to the ZBOX, deferred on 2026-12-04.
+- A scheduled backup of the records. The manual one was first run on
+  2026-12-07, and no run of the restore is recorded.
+- Price tools on public market-data endpoints. They were to be built only
+  if Casey asked.
+- A current value for holdings or open positions, partial closes, and
+  broker fees in the profit.
+
+**Known limits**
+
+- The rules in `hermes-config/SOUL.md` are instructions to the model.
+  Nothing in code checks how old a page is, or that a quote is on it.
+- A "not found" page at an ordinary address is listed as read, and an
+  opened page that redirected can be marked "(link not checked)".
+- `aa_guard` is the only barrier between a scheduled job and the records
+  tools (*What we learned*, *Cron*).
+
+**Where it led.** Local-LLM's own agent (`scripts/agent` in that repo) runs
+on the same router with no Hermes, Telegram or VM. It takes the source
+rules, the guard's restrictions and the odds collector from this repo at
+`e4b48fe` as reference. It leaves out the tracking of bets, holdings and
+positions.
+
+**Outside this repo.** The VM, its snapshots and everything on its disk are
+gone. The Telegram bot's token stays valid until it is revoked in
+BotFather.
 
 ---
 
@@ -772,9 +801,11 @@ Most of this comes from the VM test.
 
 ## Persistence split
 
+The VM was removed on 2026-12-28, so everything these tables place on its
+disk or in its snapshots is gone. They are kept for a rebuild.
+
 The VM is disposable, so anything made by hand inside it needs a durable
-home. This repo is that home. Restored from the VM test's table and
-confirmed again as Roadmap phases 3 and 5 run.
+home. This repo is that home.
 
 | Location | Survives | Lost when |
 |---|---|---|
@@ -802,10 +833,10 @@ into this repo in the same phase that makes it.
 
 ---
 
-## Deferred: the ZBOX
+## Not done: the ZBOX
 
 Casey deferred the move to the ZBOX on 2026-12-04, to get the bot running in
-a VM first. The plan was Hermes bare metal on the ZBOX (reset in place,
+a VM first, and it was not picked up again. The plan was Hermes bare metal on the ZBOX (reset in place,
 Debian kept), with the model reached through a reverse SSH tunnel that the
 PC opens (`ssh -N -R 127.0.0.1:8080:127.0.0.1:8080`, a `tunnel` user whose
 key allows that one forward, PC `sshd` off). The ZBOX gives a bot that
@@ -879,23 +910,24 @@ proved the Telegram chat, the research prompt patterns, scheduling behind
 planned and dropped on 2026-11-21, and the repo was marked finished. It led to
 [Friends-Hermes](https://github.com/SimBuds/Friends-Hermes), a Discord bot
 for a few friends, now retired. On 2026-12-01 the repo was repurposed as this
-bot. That VM is gone, and this bot gets a new one from the same guide,
-updated in `README.md`.
+bot. That VM was gone by then, and this bot got a new one from the same
+guide, updated in `README.md`.
 
 - The VM took 6 GB of RAM and 4 cores. With `qwen` loaded, the PC had about
   3 GB free then. On 2026-12-04 the PC had 22 GB available.
 
 ## Open questions
 
+One was answered. Hermes's memory is too small for a list of bets, holdings
+and positions, so they moved to files on 2026-12-06 and then behind tools
+(*What we learned*, *Updates*). The rest were never answered.
+
 - How much does thinking cost on a long research run, against thinking off?
 - How does Hermes's compaction behave against the router's HTTP 400 on an
   oversized request?
-- Is Hermes's memory enough to hold a running list of bets, holdings and
-  positions, or does it need a notes file or a tool? Decided after trying
-  it by hand (roadmap item 6).
 - Cron runs load `MEMORY.md` (*What we learned*, *Cron*), so a scheduled
-  job sees Casey's records and can put them in a web search. Does the
-  digest prompt need to say not to? Checked when organizing is tried.
+  job sees any record noted there and can put it in a web search. Does the
+  digest prompt need to say not to?
 - How much RAM does the gateway use on a long research reply? A short
   web search peaked at 379 MiB (2026-12-06). The ZBOX has 2 GB.
 

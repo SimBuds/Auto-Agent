@@ -1096,6 +1096,12 @@ repos, and one ended in a colon with no template after it.)
      rules belong here and in PLAN.md or README.md, never in the universal
      body above. -->
 
+- **This repo is finished and kept as a record.** Start no new work here
+  unless Casey asks for it. `hermes-plugin/` and `hermes-config/` stay as
+  they are at `e4b48fe`, because Local-LLM uses that source as reference
+  for its own agent. That includes the odds collector, which looks unused
+  here. The rules below still hold, and the ones about the running bot
+  apply again if it is rebuilt. (Casey, 2026-12-28)
 - **Environment labels for handed commands are `local terminal, host` and
   `inside the VM`.** Every block in the setup guide carries one of these,
   and a correct command run on the wrong machine either fails or changes
